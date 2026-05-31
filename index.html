@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>服装电商视觉上架 Demo</title>
+    <link rel="stylesheet" href="styles.css?v=20260529-folder-asset-library-1" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside class="left-rail" aria-label="节点工具栏">
+        <div class="rail-logo">
+          <span class="logo-mark">C</span>
+        </div>
+        <div class="rail-center">
+          <div class="rail-add-zone">
+            <button class="rail-button active" id="railAddButton" title="添加节点" aria-label="添加节点">＋</button>
+            <div class="node-flyout">
+              <div class="flyout-header">
+                <strong>添加节点</strong>
+              </div>
+
+              <section class="flyout-section">
+                <div class="task-buttons" id="nodeButtons"></div>
+              </section>
+
+              <section class="flyout-section compact-fields">
+                <h2>SKU 信息</h2>
+                <label>
+                  平台
+                  <select id="platform">
+                    <option value="douyin">抖音</option>
+                    <option value="taobao">淘宝</option>
+                    <option value="xiaohongshu">小红书</option>
+                    <option value="independent">独立站</option>
+                  </select>
+                </label>
+                <label>
+                  品类
+                  <select id="category">
+                    <option value="dress">连衣裙</option>
+                    <option value="top">上衣</option>
+                    <option value="pants">裤装</option>
+                    <option value="skirt">裙装</option>
+                    <option value="outerwear">外套</option>
+                    <option value="set">套装</option>
+                    <option value="custom">自定义品类</option>
+                  </select>
+                  <input id="customCategory" class="custom-sku-input hidden" placeholder="例如：针织开衫、防晒衣、瑜伽裤" />
+                </label>
+                <label>
+                  风格
+                  <select id="style">
+                    <option value="commute">通勤</option>
+                    <option value="daily">日常</option>
+                    <option value="sweet">甜美</option>
+                    <option value="sport">运动</option>
+                    <option value="premium">高级感</option>
+                    <option value="street">街头</option>
+                    <option value="custom">自定义风格</option>
+                  </select>
+                  <input id="customStyle" class="custom-sku-input hidden" placeholder="例如：法式复古、新中式、户外机能" />
+                </label>
+                <label>
+                  卖点
+                  <input id="sellingPoints" value="显瘦、垂感" list="sellingPointOptions" />
+                  <datalist id="sellingPointOptions">
+                    <option value="显瘦、垂感"></option>
+                    <option value="遮肉、透气"></option>
+                    <option value="高腰、显腿长"></option>
+                    <option value="不易皱、通勤百搭"></option>
+                  </datalist>
+                </label>
+                <label>
+                  服装参考图
+                  <input id="imageUpload" type="file" accept="image/*" />
+                </label>
+                <label>
+                  模特参考图
+                  <input id="modelImageUpload" type="file" accept="image/*" />
+                </label>
+              </section>
+            </div>
+          </div>
+          <button class="rail-button" id="railAssetsButton" title="素材库" aria-label="素材库">□</button>
+          <button class="rail-button" id="railHistoryButton" title="生成历史" aria-label="生成历史">↺</button>
+          <button class="rail-button" title="帮助">?</button>
+        </div>
+      </aside>
+
+      <main class="workspace">
+        <header class="topbar">
+          <div>
+            <p class="eyebrow">Canvas</p>
+            <input id="canvasTitle" class="canvas-title-input" value="无限节点画板" aria-label="画布名称" />
+          </div>
+          <div class="zoom-readout">
+            <span id="zoomValue">100%</span>
+            <span id="selectionValue">未选中元素</span>
+            <span id="batchRunStatus" class="run-status">缺服装图 · 0 任务 · 0/0 已生成</span>
+            <button class="top-action subtle" id="queueToggleButton">队列</button>
+            <button class="top-action subtle" id="panelToggleButton">收起详情</button>
+            <button class="top-action subtle" id="retryFailedButton">重试失败</button>
+            <button class="top-action primary" id="batchGenerateButton">一键生成</button>
+            <button class="top-action" id="exportZipButton">导出ZIP</button>
+            <button class="top-action subtle" id="saveProjectButton">保存项目</button>
+            <button class="top-action subtle" id="loadProjectButton">打开项目</button>
+            <input id="projectFileInput" class="hidden-file-input" type="file" accept="application/json,.json" />
+          </div>
+        </header>
+
+        <section class="sku-overview" aria-label="SKU 项目总览">
+          <div class="overview-main">
+            <p class="eyebrow">SKU Project</p>
+            <h1 id="overviewTitle">抖音通勤连衣裙视觉上架</h1>
+            <p id="overviewSubtitle">把服装图、模特图和卖点转成可导出的电商图片包。</p>
+          </div>
+          <div class="overview-metrics">
+            <div class="overview-card">
+              <span>项目信息</span>
+              <strong id="overviewSkuMeta">抖音 / 连衣裙 / 通勤</strong>
+            </div>
+            <div class="overview-card">
+              <span>素材完整度</span>
+              <strong id="overviewAssetStatus">缺服装图</strong>
+            </div>
+            <div class="overview-card">
+              <span>图片包进度</span>
+              <strong id="overviewTaskProgress">0/6 已生成</strong>
+            </div>
+            <div class="overview-card action">
+              <span>下一步建议</span>
+              <strong id="overviewNextAction">先上传服装图</strong>
+            </div>
+          </div>
+        </section>
+
+        <div class="canvas-viewport" id="viewport">
+          <div class="canvas-stage" id="stage">
+            <div class="artboard" id="artboard">
+              <div class="workflow-canvas" id="workflowCanvas">
+                <svg class="connection-layer" id="connectionLayer" aria-hidden="true">
+                </svg>
+                <div class="node-layer" id="nodeLayer"></div>
+              </div>
+            </div>
+          </div>
+          <div class="selection-marquee hidden" id="selectionMarquee" aria-hidden="true"></div>
+          <div class="canvas-add-popover hidden" id="canvasAddPopover" role="dialog" aria-label="添加节点">
+            <div class="canvas-popover-header">
+              <span>添加到画板</span>
+              <button id="closeCanvasPopover" type="button" aria-label="关闭">×</button>
+            </div>
+            <section>
+              <h3>流程节点</h3>
+              <div class="popover-button-list" id="canvasNodeButtons"></div>
+            </section>
+          </div>
+          <div class="floating-zoom">
+            <button id="zoomOut" title="缩小画板">−</button>
+            <span id="zoomReset">100%</span>
+            <button id="zoomIn" title="放大画板">＋</button>
+            <button id="fitBoard" title="适配画板">适配</button>
+          </div>
+          <div id="batchProgress" class="batch-progress floating hidden"></div>
+        </div>
+      </main>
+
+      <aside class="panel right-panel" aria-label="属性和人工反馈">
+        <section class="section">
+          <h2>选中元素</h2>
+          <div id="emptyInspector" class="empty-state">
+            在画板中选择“生图任务”里的任务卡后，可调整大小、查看提示词和记录反馈。
+          </div>
+          <div id="inspector" class="inspector hidden">
+            <label>
+              元素大小
+              <input id="itemScale" type="range" min="70" max="160" value="100" />
+            </label>
+            <label id="statusControl">
+              任务状态
+              <select id="itemStatus">
+                <option value="planned">已规划</option>
+                <option value="generating">生成中</option>
+                <option value="generated">已生成</option>
+                <option value="approved">已通过</option>
+                <option value="needs_revision">待修改</option>
+                <option value="failed">失败</option>
+              </select>
+            </label>
+            <div class="prompt-box">
+              <div class="prompt-heading">
+                <span id="promptTitle">当前提示词</span>
+                <button id="copyPrompt">复制</button>
+              </div>
+              <textarea id="promptText"></textarea>
+            </div>
+            <div id="resultPreview" class="result-preview hidden"></div>
+            <button class="primary-action generate-action hidden" id="generateButton">生成候选图</button>
+            <button class="danger-action" id="deleteSelected">删除选中节点</button>
+          </div>
+        </section>
+
+        <section class="section">
+          <h2>人工反馈循环</h2>
+          <label>
+            审片反馈
+            <textarea id="feedbackText" placeholder="例如：颜色有点偏浅，腰线不要改高，背景换成更干净的办公室。"></textarea>
+          </label>
+          <div class="feedback-actions">
+            <button id="approveButton">通过</button>
+            <button id="reviseButton">生成下一版提示词</button>
+          </div>
+          <div id="versionLog" class="version-log"></div>
+        </section>
+
+        <section class="section">
+          <h2>业务质检</h2>
+          <div id="qualityPanel" class="quality-panel"></div>
+        </section>
+
+        <section class="section">
+          <h2>导出结构</h2>
+          <pre id="exportTree"></pre>
+        </section>
+      </aside>
+    </div>
+
+    <div id="railToolPanel" class="rail-tool-panel hidden" role="dialog" aria-label="左侧工具面板">
+      <header class="rail-tool-header">
+        <div>
+          <span id="railToolEyebrow">工具</span>
+          <strong id="railToolTitle">素材库</strong>
+        </div>
+        <button id="closeRailToolPanel" type="button" aria-label="关闭工具面板">×</button>
+      </header>
+      <div id="railToolBody" class="rail-tool-body"></div>
+    </div>
+
+    <div id="assetPickerModal" class="asset-picker hidden" role="dialog" aria-modal="true" aria-label="素材库选择">
+      <div class="asset-picker-panel">
+        <header class="asset-picker-header">
+          <div>
+            <span id="assetPickerSubtitle">Library</span>
+            <strong id="assetPickerTitle">素材库</strong>
+          </div>
+          <button id="closeAssetPicker" type="button" aria-label="关闭素材库">×</button>
+        </header>
+        <div id="assetPickerBody" class="asset-picker-body"></div>
+      </div>
+    </div>
+
+    <div id="runToast" class="run-toast hidden"></div>
+    <div id="versionCompareModal" class="version-compare hidden" role="dialog" aria-modal="true" aria-label="版本对比">
+      <div class="compare-panel">
+        <header class="compare-header">
+          <div>
+            <span>版本对比</span>
+            <strong id="compareTitle">未选择任务</strong>
+          </div>
+          <button id="closeCompare" type="button" aria-label="关闭版本对比">×</button>
+        </header>
+        <div class="compare-selectors">
+          <label>
+            左侧版本
+            <select id="compareLeftSelect"></select>
+          </label>
+          <label>
+            右侧版本
+            <select id="compareRightSelect"></select>
+          </label>
+        </div>
+        <div class="compare-grid">
+          <figure>
+            <img id="compareLeftImage" alt="左侧候选图" />
+            <figcaption id="compareLeftCaption"></figcaption>
+          </figure>
+          <figure>
+            <img id="compareRightImage" alt="右侧候选图" />
+            <figcaption id="compareRightCaption"></figcaption>
+          </figure>
+        </div>
+        <footer class="compare-actions">
+          <button id="approveCompareLeft" type="button">通过左图</button>
+          <button id="approveCompareRight" type="button">通过右图</button>
+        </footer>
+      </div>
+    </div>
+    <div id="imageLightbox" class="image-lightbox hidden" role="dialog" aria-modal="true" aria-label="图片预览">
+      <button id="closeLightbox" type="button" aria-label="关闭图片预览">×</button>
+      <button id="lightboxPrev" class="lightbox-nav prev" type="button" aria-label="上一张">‹</button>
+      <img id="lightboxImage" alt="放大预览" />
+      <button id="lightboxNext" class="lightbox-nav next" type="button" aria-label="下一张">›</button>
+      <div id="lightboxCaption"></div>
+      <div class="lightbox-actions">
+        <button id="lightboxApprove" type="button">通过当前图</button>
+      </div>
+    </div>
+
+    <script src="app.js?v=20260529-folder-asset-library-1"></script>
+  </body>
+</html>
