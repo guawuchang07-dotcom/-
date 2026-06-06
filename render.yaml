@@ -1,0 +1,28 @@
+services:
+  - type: web
+    name: clothing-visual-workbench
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0
+      - key: LCONAI_BASE_URL
+        value: https://s.lconai.com/v1
+      - key: IMAGE_MODEL
+        value: gpt-image-2
+      - key: TEXT_MODEL
+        value: gpt-5.5
+      - key: VIDEO_PROVIDER
+        value: kling
+      - key: KLING_BASE_URL
+        value: https://api-singapore.klingai.com/v1
+      - key: LCONAI_API_KEY
+        sync: false
+      - key: KLING_ACCESS_KEY
+        sync: false
+      - key: KLING_SECRET_KEY
+        sync: false

@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>服装电商视觉上架 Demo</title>
-    <link rel="stylesheet" href="styles.css?v=20260529-folder-asset-library-1" />
+    <link rel="stylesheet" href="styles.css?v=20260606-default-chain-1" />
   </head>
   <body>
     <div class="app-shell">
@@ -188,6 +188,16 @@
                 <option value="failed">失败</option>
               </select>
             </label>
+            <label id="aspectControl">
+              图片比例
+              <select id="itemAspectRatio">
+                <option value="1:1">1:1 主图/商品图</option>
+                <option value="3:4">3:4 封面/种草图</option>
+                <option value="4:5">4:5 详情/商品展示</option>
+                <option value="9:16">9:16 竖版视频封面</option>
+                <option value="16:9">16:9 横版场景图</option>
+              </select>
+            </label>
             <div class="prompt-box">
               <div class="prompt-heading">
                 <span id="promptTitle">当前提示词</span>
@@ -297,6 +307,6 @@
       </div>
     </div>
 
-    <script src="app.js?v=20260529-folder-asset-library-1"></script>
+    <script src="app.js?v=20260606-default-chain-1"></script>
   </body>
 </html>

@@ -37,6 +37,24 @@ http://127.0.0.1:5178/index.html
 $env:PORT='5300'; node server.js
 ```
 
+也可以使用 npm 启动：
+
+```powershell
+npm start
+```
+
+## 部署试玩
+
+如果部署到 Render、Railway 或类似 Node 平台：
+
+- 启动命令使用 `npm start`。
+- 环境变量里配置 `LCONAI_BASE_URL`、`LCONAI_API_KEY`、`IMAGE_MODEL`、`TEXT_MODEL`。
+- 如果要公开视频生成功能，再配置 `VIDEO_PROVIDER`、`KLING_ACCESS_KEY`、`KLING_SECRET_KEY`、`KLING_BASE_URL`。
+- 云端环境建议设置 `HOST=0.0.0.0`；本地默认使用 `127.0.0.1`。
+- 不要上传 `.env`、`outputs/`、`asset-library/`。这些已经在 `.gitignore` 中排除。
+
+给别人试玩时，建议先小范围发链接。当前版本会消耗你配置的生图/视频额度，公开视频前最好先控制访问范围或限制生成次数。
+
 ## 本地数据
 
 以下目录不会提交到 Git：

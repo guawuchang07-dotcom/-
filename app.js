@@ -1,11 +1,76 @@
 const taskDefinitions = [
   { id: "main", label: "主图", type: "main_image", purpose: "商品卡/列表第一视觉，快速看清商品和版型。" },
+  { id: "cover", label: "封面图", type: "cover_image", purpose: "适合抖音/小红书封面，移动端缩略图里主体清楚。" },
   { id: "clean", label: "干净商品图", type: "clean_product_image", purpose: "白底或极简背景，展示服装轮廓和基础细节。" },
   { id: "model", label: "模特图", type: "model_image", purpose: "展示上身效果、腰线、裙长和穿着比例。" },
   { id: "scene", label: "场景图", type: "scene_image", purpose: "展示通勤、生活方式或平台种草场景。" },
+  { id: "xhs_note", label: "种草图", type: "seeding_image", purpose: "面向小红书种草内容，强调氛围、穿搭和卖点。" },
   { id: "detail", label: "细节图", type: "detail_image", purpose: "展示腰线、裙摆、面料、拉链、纽扣等局部证据。" },
   { id: "module", label: "卖点模块", type: "selling_module", purpose: "把显瘦、垂感、通勤等卖点整理成详情页素材。" },
+  { id: "detail_long", label: "详情模块", type: "detail_page_module", purpose: "详情页竖版模块，用于说明版型、卖点和尺码提示。" },
 ];
+
+const deliveryPurposeDefinitions = [
+  {
+    id: "douyin_listing",
+    label: "抖音上架",
+    summary: "主图、封面和模特展示",
+    platformKey: "douyin",
+    tasks: [
+      ["main", "1:1"],
+      ["cover", "3:4"],
+      ["model", "3:4"],
+    ],
+  },
+  {
+    id: "taobao_listing",
+    label: "淘宝上架",
+    summary: "主图、白底图、模特图和细节",
+    platformKey: "taobao",
+    tasks: [
+      ["main", "1:1"],
+      ["clean", "1:1"],
+      ["model", "3:4"],
+      ["detail", "1:1"],
+    ],
+  },
+  {
+    id: "xiaohongshu_seed",
+    label: "小红书种草",
+    summary: "封面、场景和种草图",
+    platformKey: "xiaohongshu",
+    tasks: [
+      ["cover", "3:4"],
+      ["scene", "3:4"],
+      ["xhs_note", "3:4"],
+    ],
+  },
+  {
+    id: "detail_page",
+    label: "详情页补充",
+    summary: "详情模块、细节图和卖点模块",
+    tasks: [
+      ["detail_long", "3:4"],
+      ["detail", "1:1"],
+      ["module", "3:4"],
+    ],
+  },
+  {
+    id: "full_package",
+    label: "全套素材",
+    summary: "上架常用图片一次配齐",
+    tasks: [
+      ["main", "1:1"],
+      ["cover", "3:4"],
+      ["model", "3:4"],
+      ["scene", "3:4"],
+      ["detail", "1:1"],
+      ["module", "3:4"],
+    ],
+  },
+];
+
+const defaultDeliveryPurposes = ["douyin_listing"];
 
 function makeSampleLibraryImage(kind, title, bgColor, accentColor) {
   const isModel = kind === "model";
@@ -36,7 +101,8 @@ const VIDEO_POLL_INTERVAL_MS = 15000;
 const VIDEO_POLL_MAX_ATTEMPTS = 40;
 const DEFAULT_CANVAS_ZOOM = 0.66;
 const FIT_CANVAS_MAX_ZOOM = 0.72;
-const CURRENT_LAYOUT_VERSION = 2;
+const CURRENT_LAYOUT_VERSION = 4;
+const DEFAULT_SKU_ID = "sku_default";
 
 const referenceAssetDefinitions = [
   {
@@ -151,29 +217,62 @@ const styleNames = {
   custom: "自定义风格",
 };
 
+const supplementalTaskBlueprints = [
+  {
+    kind: "size_fit",
+    id: "supplement_size_fit",
+    label: "尺码/上身说明图",
+    aspectRatio: "3:4",
+    purpose: "补充身高体重、上身尺码、裙长/腰线/袖长等购买预期，降低尺码和上身效果误解。",
+    keywords: ["尺码", "身高", "体重", "上身", "版型", "长度", "裙长", "腰线", "比例", "偏大", "偏小"],
+  },
+  {
+    kind: "fabric_detail",
+    id: "supplement_fabric_detail",
+    label: "面料/细节说明图",
+    aspectRatio: "1:1",
+    purpose: "补充面料纹理、厚薄、垂感、领口/袖口/下摆等细节证据，降低材质和细节落差。",
+    keywords: ["面料", "材质", "纹理", "厚薄", "垂感", "细节", "领口", "袖口", "下摆", "拉链", "纽扣", "色差"],
+  },
+  {
+    kind: "side_back_fit",
+    id: "supplement_side_back_fit",
+    label: "侧背面/版型补充图",
+    aspectRatio: "3:4",
+    purpose: "补充侧面、背面、裙摆/下摆和整体轮廓，避免只看正面导致版型预期偏差。",
+    keywords: ["侧面", "背面", "版型", "轮廓", "腰线", "裙摆", "下摆", "显瘦", "垂感", "姿态"],
+  },
+];
+
 const flowConnections = [
-  ["platform", "category"],
-  ["category", "style"],
-  ["style", "selling"],
-  ["selling", "reference", "secondary"],
-  ["reference", "package"],
-  ["package", "tasks"],
+  ["garment_library", "sku_strategy"],
+  ["model_library", "sku_strategy", "secondary"],
+  ["sku_strategy", "tasks"],
+  ["tasks", "copywriting"],
+  ["copywriting", "return_risk"],
+  ["return_risk", "supplemental_tasks"],
 ];
 
 const nodeTemplates = [
-  { role: "platform", title: "平台选择", type: "输入", width: 220 },
-  { role: "category", title: "品类判断", type: "输入", width: 220 },
-  { role: "style", title: "风格方向", type: "输入", width: 220 },
-  { role: "selling", title: "卖点补充", type: "输入", width: 250 },
-  { role: "reference", title: "参考素材", type: "素材", width: 300 },
-  { role: "package", title: "图片包规划", type: "规划", width: 280 },
-  { role: "tasks", title: "生图任务", type: "任务", width: 340 },
+  { role: "garment_library", title: "服装库", type: "素材", width: 430, assetId: "garment" },
+  { role: "model_library", title: "模特库", type: "素材", width: 430, assetId: "model" },
+  { role: "sku_strategy", title: "SKU 视觉策略", type: "策略", width: 640, height: 560 },
+  { role: "copywriting", title: "文案生成", type: "文案", width: 520, height: 460 },
+  { role: "return_risk", title: "退货风险提示", type: "风控", width: 460, height: 420 },
+  { role: "supplemental_tasks", title: "补图任务", type: "补图", width: 680, height: 420 },
+  { role: "tasks", title: "生图任务", type: "任务", width: 860, height: 500 },
   { role: "image_asset", title: "视频节点", type: "视频准备", width: 560 },
   { role: "video_result", title: "视频结果", type: "输出", width: 560 },
   { role: "custom", title: "自定义节点", type: "补充", width: 260 },
 ];
 
 const roleIcons = {
+  garment_library: "▥",
+  model_library: "◉",
+  sku_strategy: "▦",
+  copywriting: "✎",
+  return_risk: "⚠",
+  supplemental_tasks: "⊕",
   platform: "◫",
   category: "▦",
   style: "✦",
@@ -201,14 +300,137 @@ function buttonWithIcon(icon, label) {
   return `<span class="button-icon">${icon}</span><span>${label}</span>`;
 }
 
+function selectedDeliveryPurposes() {
+  state.deliveryPurposes = normalizeDeliveryPurposes(state.deliveryPurposes);
+  return state.deliveryPurposes;
+}
+
+function normalizeDeliveryPurposes(value) {
+  const allowed = new Set(deliveryPurposeDefinitions.map((item) => item.id));
+  const list = Array.isArray(value) ? value.filter((id) => allowed.has(id)) : [];
+  return list.length ? [list[0]] : [...defaultDeliveryPurposes];
+}
+
+function activeDeliveryPurposeDefinitions() {
+  return activeDeliveryPurposeDefinitionsForSku(DEFAULT_SKU_ID);
+}
+
+function selectedDeliveryPurposesForSku(skuId) {
+  if (!skuId || skuId === DEFAULT_SKU_ID) return selectedDeliveryPurposes();
+  const sku = getSku(skuId);
+  sku.deliveryPurposes = normalizeDeliveryPurposes(sku.deliveryPurposes);
+  return sku.deliveryPurposes;
+}
+
+function activeDeliveryPurposeDefinitionsForSku(skuId) {
+  const selected = new Set(selectedDeliveryPurposesForSku(skuId));
+  return deliveryPurposeDefinitions.filter((item) => selected.has(item.id));
+}
+
+function taskDefinitionById(taskId) {
+  return taskDefinitions.find((task) => task.id === taskId) || null;
+}
+
+function baseTaskIdForTask(itemOrTask) {
+  const explicit = itemOrTask?.baseTaskId;
+  if (explicit && taskDefinitionById(explicit)) return explicit;
+  const rawId = itemOrTask?.taskId || itemOrTask?.id || "";
+  if (taskDefinitionById(rawId)) return rawId;
+  return taskDefinitions.find((task) => String(rawId).startsWith(`${task.id}_`))?.id || rawId;
+}
+
+function aspectKey(value) {
+  return String(value || "1:1").replace(/[^0-9]+/g, "_").replace(/^_+|_+$/g, "") || "1_1";
+}
+
+function supportedImageAspectRatios() {
+  return ["1:1", "3:4", "4:5", "9:16", "16:9"];
+}
+
+function deliveryTaskKey(task) {
+  return `${task.baseTaskId || task.id}_${aspectKey(task.aspectRatio)}`;
+}
+
+function deliveryTaskKeyFromItem(item) {
+  return `${baseTaskIdForTask(item)}_${aspectKey(item.aspectRatio)}`;
+}
+
+function getPlannedTaskDefinitions() {
+  return getPlannedTaskDefinitionsForSku(DEFAULT_SKU_ID);
+}
+
+function getPlannedTaskDefinitionsForSku(skuId) {
+  const seen = new Set();
+  const tasks = [];
+  activeDeliveryPurposeDefinitionsForSku(skuId).forEach((purpose) => {
+    purpose.tasks.forEach(([taskId, aspectRatio]) => {
+      const base = taskDefinitionById(taskId);
+      if (!base) return;
+      const key = `${taskId}_${aspectKey(aspectRatio)}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      tasks.push({
+        ...base,
+        id: key,
+        baseTaskId: base.id,
+        aspectRatio,
+        deliveryPurposeId: purpose.id,
+        deliveryPurposeLabel: purpose.label,
+      });
+    });
+  });
+  return tasks.length ? tasks : taskDefinitions.slice(0, 3);
+}
+
+function getTaskDefinitionForItem(item) {
+  const base = taskDefinitionById(baseTaskIdForTask(item));
+  if (!base) {
+    return item ? {
+      id: item.taskId,
+      baseTaskId: item.baseTaskId || item.taskId,
+      label: item.label,
+      type: item.type,
+      purpose: item.purpose,
+      aspectRatio: item.aspectRatio || "1:1",
+      deliveryPurposeId: item.deliveryPurposeId || "",
+      deliveryPurposeLabel: item.deliveryPurposeLabel || "",
+      prompt: item.prompt || "",
+      role: item.role || "",
+      sourceRiskNodeId: item.sourceRiskNodeId || "",
+      supplementKind: item.supplementKind || "",
+    } : null;
+  }
+  return {
+    ...base,
+    id: item.taskId,
+    baseTaskId: item.baseTaskId || base.id,
+    aspectRatio: item.aspectRatio || "1:1",
+    deliveryPurposeId: item.deliveryPurposeId || "",
+    deliveryPurposeLabel: item.deliveryPurposeLabel || "",
+  };
+}
+
+function isSupplementalItem(item) {
+  return item?.role === "supplemental" || item?.type === "supplemental_image" || Boolean(item?.sourceRiskNodeId);
+}
+
+function selectedDeliverySummary() {
+  return selectedDeliverySummaryForSku(DEFAULT_SKU_ID);
+}
+
+function selectedDeliverySummaryForSku(skuId) {
+  const tasks = getPlannedTaskDefinitionsForSku(skuId);
+  return tasks.map((task) => `${task.label} ${task.aspectRatio}`).join("、");
+}
+
 const defaultNodes = {
-  platform: { role: "platform", title: "平台选择", type: "输入", x: 120, y: 170, width: 220, scale: 100, notes: "选择目标平台，决定主图、场景图和详情模块的视觉侧重。" },
-  category: { role: "category", title: "品类判断", type: "输入", x: 420, y: 170, width: 220, scale: 100, notes: "选择服装大类，决定需要重点保护哪些结构和细节。" },
-  style: { role: "style", title: "风格方向", type: "输入", x: 720, y: 170, width: 220, scale: 100, notes: "选择视觉风格，影响模特姿势、背景和画面语气。" },
-  selling: { role: "selling", title: "卖点补充", type: "输入", x: 1020, y: 170, width: 250, scale: 100, notes: "把用户的自然语言卖点转成后续 prompt 的强化方向。" },
-  reference: { role: "reference", title: "参考素材", type: "素材", x: 1020, y: 430, width: 300, scale: 100, notes: "上传服装图和模特图。服装图是必填素材，模特图用于约束人物气质和出镜感觉。" },
-  package: { role: "package", title: "图片包规划", type: "规划", x: 210, y: 560, width: 280, scale: 100, notes: "根据平台、品类和风格推荐基础图片包。" },
-  tasks: { role: "tasks", title: "生图任务", type: "任务", x: 600, y: 550, width: 340, scale: 100, notes: "每张图片都是一个可审片、可改提示词、可迭代的任务。" },
+  garment_library: { role: "garment_library", assetId: "garment", title: "服装库", type: "素材", x: 120, y: 230, width: 430, scale: 100, notes: "管理当前 SKU 的服装参考图，优先保证颜色、版型和结构还原。" },
+  model_library: { role: "model_library", assetId: "model", title: "模特库", type: "素材", x: 120, y: 560, width: 430, scale: 100, notes: "管理当前 SKU 的模特参考图，用于约束人物气质、比例和出镜感觉。" },
+  sku_strategy: { role: "sku_strategy", title: "SKU 视觉策略", type: "策略", x: 700, y: 320, width: 640, height: 560, scale: 100, notes: "集中配置平台、品类、风格和卖点，作为后续图片与视频任务的业务输入。" },
+  tasks: { role: "tasks", title: "生图任务", type: "任务", x: 1480, y: 300, width: 860, height: 500, scale: 100, notes: "每张图片都是一个可审片、可改提示词、可迭代的任务。" },
+  copywriting: { role: "copywriting", title: "文案生成", type: "文案", skuId: DEFAULT_SKU_ID, x: 2500, y: 300, width: 520, height: 460, scale: 100, notes: "读取当前平台任务列的图片、提示词和卖点，生成标题、卖点文案和种草短文。" },
+  return_risk: { role: "return_risk", title: "退货风险提示", type: "风控", skuId: DEFAULT_SKU_ID, x: 3140, y: 300, width: 460, height: 420, scale: 100, notes: "读取当前平台任务列的图片、提示词和质检状态，提示退货风险和需要补齐的素材。" },
+  supplemental_tasks: { role: "supplemental_tasks", title: "补图任务", type: "补图", skuId: DEFAULT_SKU_ID, sourceRiskNodeId: "return_risk", x: 3140, y: 810, width: 680, height: 420, scale: 100, notes: "根据退货风险建议自动生成的补充图片任务，可单张生成或本列生成。" },
 };
 
 function createEmptyReferenceAssets() {
@@ -218,6 +440,159 @@ function createEmptyReferenceAssets() {
     fileName: "",
     updatedAt: "",
   }]));
+}
+
+// 平台任务支持：底层继续复用 skuId，实际含义是同一 SKU 的不同平台/渠道任务列。
+// skus[0]（DEFAULT_SKU_ID）镜像旧版单 SKU 的 DOM input，保证向后兼容。
+function createSkuRecord(id, overrides = {}) {
+  return {
+    id,
+    label: overrides.label || "SKU",
+    platform: overrides.platform || "douyin",
+    category: overrides.category || "dress",
+    customCategory: overrides.customCategory || "",
+    style: overrides.style || "commute",
+    customStyle: overrides.customStyle || "",
+    sellingPoints: overrides.sellingPoints || "显瘦、垂感",
+    deliveryPurposes: Array.isArray(overrides.deliveryPurposes) ? overrides.deliveryPurposes : [...defaultDeliveryPurposes],
+    garment: overrides.garment || "",
+    garmentFileName: overrides.garmentFileName || "",
+    model: overrides.model || "",
+    modelFileName: overrides.modelFileName || "",
+  };
+}
+
+// 把旧版 DOM input 的单 SKU 同步进 skus[0]（默认 SKU 的真值仍以 DOM input 为准）。
+function syncDefaultSkuFromDom() {
+  const sku = state.skus.find((entry) => entry.id === DEFAULT_SKU_ID);
+  if (!sku) return;
+  sku.platform = els.platform.value;
+  sku.category = els.category.value;
+  sku.customCategory = els.customCategory.value;
+  sku.style = els.style.value;
+  sku.customStyle = els.customStyle.value;
+  sku.sellingPoints = els.sellingPoints.value;
+  sku.deliveryPurposes = [...(state.deliveryPurposes || defaultDeliveryPurposes)];
+  sku.garment = getReferenceImage("garment");
+  sku.model = getReferenceImage("model");
+}
+
+function ensureSkus() {
+  if (!Array.isArray(state.skus) || !state.skus.length) {
+    state.skus = [createSkuRecord(DEFAULT_SKU_ID, { label: "SKU 1" })];
+  }
+  if (!state.activeSkuId || !state.skus.some((sku) => sku.id === state.activeSkuId)) {
+    state.activeSkuId = state.skus[0].id;
+  }
+  return state.skus;
+}
+
+function getSku(skuId) {
+  ensureSkus();
+  return state.skus.find((sku) => sku.id === skuId) || state.skus[0];
+}
+
+function activeSku() {
+  return getSku(state.activeSkuId);
+}
+
+function nextSkuCounterFromSkus(skus = state.skus) {
+  const maxId = (Array.isArray(skus) ? skus : [])
+    .map((sku) => String(sku?.id || "").match(/^sku_(\d+)$/)?.[1])
+    .map((value) => Number(value))
+    .filter((value) => Number.isFinite(value))
+    .reduce((max, value) => Math.max(max, value), 1);
+  return Math.max(2, maxId + 1);
+}
+
+async function setSkuReferenceAssetFromFile(skuId, assetId, file) {
+  if (!file) return;
+  if (!skuId || skuId === DEFAULT_SKU_ID) {
+    await setReferenceAssetFromFile(assetId, file);
+    return;
+  }
+  const sku = getSku(skuId);
+  const image = await resizeImageFileToDataUrl(file);
+  sku[assetId] = image;
+  sku[`${assetId}FileName`] = file.name || `${assetId}-reference`;
+  const libraryAsset = {
+    id: assetId,
+    image,
+    fileName: sku[`${assetId}FileName`],
+    updatedAt: new Date().toISOString(),
+  };
+  const saved = await persistAssetToFolder(assetId, libraryAsset);
+  addAssetToLibrary(assetId, saved || libraryAsset);
+  state.activeSkuId = skuId;
+  refreshPrompts(false);
+  render();
+}
+
+function clearSkuReferenceAsset(skuId, assetId) {
+  if (!skuId || skuId === DEFAULT_SKU_ID) {
+    clearReferenceAsset(assetId);
+    return;
+  }
+  const sku = getSku(skuId);
+  sku[assetId] = "";
+  sku[`${assetId}FileName`] = "";
+  state.activeSkuId = skuId;
+  refreshPrompts(false);
+  render();
+}
+
+function addNewPlatformTask() {
+  ensureSkus();
+  syncDefaultSkuFromDom();
+  const n = state.skuCounter || nextSkuCounterFromSkus();
+  state.skuCounter = n + 1;
+  const id = `sku_${n}`;
+  const selectedPurposeId = selectedDeliveryPurposes()[0] || defaultDeliveryPurposes[0];
+  const purpose = deliveryPurposeDefinitions.find((item) => item.id === selectedPurposeId) || deliveryPurposeDefinitions[0];
+  const platformKey = purpose.platformKey || els.platform.value;
+  const platformLabel = platformNames[platformKey] || platformNames[els.platform.value] || "平台";
+  const taskLabel = purpose.label || `${platformLabel}任务`;
+  state.skus.push(createSkuRecord(id, {
+    label: taskLabel,
+    platform: platformKey,
+    category: els.category.value,
+    customCategory: els.customCategory.value,
+    style: els.style.value,
+    customStyle: els.customStyle.value,
+    sellingPoints: els.sellingPoints.value,
+    deliveryPurposes: [selectedPurposeId],
+  }));
+  const taskNodes = Object.entries(state.nodes || {})
+    .filter(([, current]) => current?.role === "tasks")
+    .map(([nodeId, current]) => ({ nodeId, node: current }));
+  const anchor = state.nodes.tasks || taskNodes[0]?.node || defaultNodes.tasks;
+  const bottommost = taskNodes
+    .sort((a, b) => ((b.node.y || 0) + (b.node.height || 0)) - ((a.node.y || 0) + (a.node.height || 0)))[0]?.node;
+  const newNodeId = `tasks_${state.nodeCounter++}`;
+  state.nodes[newNodeId] = {
+    role: "tasks",
+    skuId: id,
+    title: `生图任务 · ${taskLabel}`,
+    type: "任务",
+    x: bottommost?.x || anchor.x || defaultNodes.tasks.x,
+    y: (bottommost?.y || anchor.y || defaultNodes.tasks.y) + (bottommost?.height || anchor.height || defaultNodes.tasks.height) + 90,
+    width: bottommost?.width || anchor.width || defaultNodes.tasks.width,
+    height: bottommost?.height || anchor.height || defaultNodes.tasks.height,
+    scale: 100,
+    notes: `${taskLabel}的平台生图任务，共用前面的服装库和模特库。`,
+  };
+  if (!activeConnections().some(([from, to]) => from === "sku_strategy" && to === newNodeId)) {
+    state.extraConnections.push(["sku_strategy", newNodeId, "secondary"]);
+  }
+  getPlannedTaskDefinitionsForSku(id).forEach((task, index) => {
+    state.items.push(createItem(task, index, id));
+  });
+  ensureWorkflowReviewChain(id);
+  state.activeSkuId = id;
+  state.selectedNodeId = newNodeId;
+  state.selectedNodeIds = [newNodeId];
+  state.selectedId = state.items.find((item) => item.skuId === id)?.uid || null;
+  render();
 }
 
 function createEmptyAssetLibrary() {
@@ -254,7 +629,8 @@ function normalizeImageAssetNode(node) {
   node.videoMode ||= "multimodal";
   node.videoRatio ||= "9:16";
   node.videoDuration ||= "5s";
-  node.videoModel ||= "seedance2.0fast";
+  node.videoProvider ||= "kling";
+  node.videoModel ||= "kling-v1-6";
   node.videoResolution ||= "720p";
   node.videoEndFrame ||= "";
   node.videoEndFrameFileName ||= "";
@@ -275,7 +651,7 @@ function normalizeVideoResultNode(node) {
   node.videoRatio ||= "9:16";
   node.width = videoResultWidthForRatio(node.videoRatio);
   node.scale ||= 100;
-  node.notes ||= "即梦生成后的视频结果节点。";
+  node.notes ||= "视频生成后的结果节点。";
   node.sourceImageNodeId ||= "";
   node.videoStatus ||= "idle";
   node.videoSubmitId ||= "";
@@ -285,7 +661,8 @@ function normalizeVideoResultNode(node) {
   node.videoOutputDir ||= "";
   node.videoPrompt ||= "";
   node.videoMode ||= "multimodal";
-  node.videoModel ||= "seedance2.0fast";
+  node.videoProvider ||= "kling";
+  node.videoModel ||= "kling-v1-6";
   node.videoResolution ||= "720p";
   node.videoDuration ||= "5s";
   return node;
@@ -303,10 +680,14 @@ const state = {
   zoom: DEFAULT_CANVAS_ZOOM,
   panX: 24,
   panY: 24,
-  selectedNodeId: "platform",
-  selectedNodeIds: ["platform"],
+  selectedNodeId: "sku_strategy",
+  selectedNodeIds: ["sku_strategy"],
   selectedId: null,
+  deliveryPurposes: [...defaultDeliveryPurposes],
   uploadedImage: "",
+  skus: [createSkuRecord(DEFAULT_SKU_ID, { label: "SKU 1" })],
+  activeSkuId: DEFAULT_SKU_ID,
+  skuCounter: 2,
   referenceAssets: createEmptyReferenceAssets(),
   assetLibrary: createEmptyAssetLibrary(),
   items: [],
@@ -344,6 +725,8 @@ const state = {
   },
   rightPanelCollapsed: false,
 };
+
+const IMAGE_REQUEST_TIMEOUT_MS = 240_000;
 
 const els = {
   appShell: document.querySelector(".app-shell"),
@@ -397,6 +780,8 @@ const els = {
   itemScale: document.querySelector("#itemScale"),
   statusControl: document.querySelector("#statusControl"),
   itemStatus: document.querySelector("#itemStatus"),
+  aspectControl: document.querySelector("#aspectControl"),
+  itemAspectRatio: document.querySelector("#itemAspectRatio"),
   promptTitle: document.querySelector("#promptTitle"),
   promptText: document.querySelector("#promptText"),
   copyPrompt: document.querySelector("#copyPrompt"),
@@ -504,7 +889,14 @@ function getStyleKey() {
   return `custom-${safeFileName(els.customStyle?.value || "style").toLowerCase()}`;
 }
 
-function getSkuContext() {
+function getSkuContext(skuId) {
+  // 不传 skuId、或传默认 SKU 时，沿用旧逻辑读 DOM input（向后兼容）。
+  if (skuId && skuId !== DEFAULT_SKU_ID) {
+    const sku = getSku(skuId);
+    if (sku && sku.id !== DEFAULT_SKU_ID) {
+      return skuContextFromRecord(sku);
+    }
+  }
   return {
     platform: platformNames[els.platform.value],
     platformKey: els.platform.value,
@@ -516,6 +908,33 @@ function getSkuContext() {
     styleMode: els.style.value === "custom" ? "custom" : "preset",
     sellingPoints: els.sellingPoints.value.trim() || "显瘦、垂感",
   };
+}
+
+function skuContextFromRecord(sku) {
+  const categoryCustom = sku.category === "custom";
+  const styleCustom = sku.style === "custom";
+  const categoryLabel = categoryCustom ? (sku.customCategory?.trim() || "自定义品类") : (categoryNames[sku.category] || sku.category);
+  const styleLabel = styleCustom ? (sku.customStyle?.trim() || "自定义风格") : (styleNames[sku.style] || sku.style);
+  return {
+    platform: platformNames[sku.platform] || sku.platform,
+    platformKey: sku.platform,
+    category: categoryLabel,
+    categoryKey: categoryCustom ? `custom-${safeFileName(sku.customCategory || "category").toLowerCase()}` : sku.category,
+    categoryMode: categoryCustom ? "custom" : "preset",
+    style: styleLabel,
+    styleKey: styleCustom ? `custom-${safeFileName(sku.customStyle || "style").toLowerCase()}` : sku.style,
+    styleMode: styleCustom ? "custom" : "preset",
+    sellingPoints: (sku.sellingPoints || "").trim() || "显瘦、垂感",
+  };
+}
+
+// 参考素材是整条工作流共享的；不同平台任务只改变平台、规格和提示词。
+function getReferenceImageForSku(skuId, assetId) {
+  return getReferenceImage(assetId);
+}
+
+function referenceAssetPayloadForSku(skuId) {
+  return referenceAssetPayload();
 }
 
 function getReferenceAsset(assetId) {
@@ -706,6 +1125,421 @@ function generatedHistoryEntries() {
     .sort((a, b) => String(b.candidate.createdAt || "").localeCompare(String(a.candidate.createdAt || "")));
 }
 
+function canvasNodeIdForItem(item) {
+  if (!item) return "tasks";
+  if (isSupplementalItem(item)) {
+    const supplementalNodeEntry = supplementalNodeEntryForRiskNode(item.sourceRiskNodeId);
+    if (supplementalNodeEntry?.[0]) return supplementalNodeEntry[0];
+  }
+  if (item.sourceTaskNodeId && state.nodes[item.sourceTaskNodeId]) return item.sourceTaskNodeId;
+  const taskNodeEntry = taskNodeEntryForSku(item.skuId || DEFAULT_SKU_ID);
+  return taskNodeEntry?.[0] || "tasks";
+}
+
+function itemsForSku(skuId = DEFAULT_SKU_ID) {
+  const normalizedSkuId = skuId || DEFAULT_SKU_ID;
+  return state.items.filter((item) => (item.skuId || DEFAULT_SKU_ID) === normalizedSkuId);
+}
+
+function taskNodeEntryForSku(skuId = DEFAULT_SKU_ID) {
+  const normalizedSkuId = skuId || DEFAULT_SKU_ID;
+  return Object.entries(state.nodes || {})
+    .find(([, node]) => node?.role === "tasks" && (node.skuId || DEFAULT_SKU_ID) === normalizedSkuId)
+    || ["tasks", state.nodes.tasks];
+}
+
+function downstreamNodeEntryForSku(skuId, role) {
+  const normalizedSkuId = skuId || DEFAULT_SKU_ID;
+  const entries = Object.entries(state.nodes || {}).filter(([, node]) => node?.role === role);
+  return entries
+    .find(([nodeId]) => resolveWorkflowSourceForNode(nodeId).skuId === normalizedSkuId)
+    || entries.find(([, node]) => (node.skuId || DEFAULT_SKU_ID) === normalizedSkuId)
+    || null;
+}
+
+function fallbackWorkflowSourceForNode(node) {
+  return {
+    skuId: node?.skuId || state.activeSkuId || DEFAULT_SKU_ID,
+    sourceNodeId: "",
+    sourceNodeTitle: "",
+  };
+}
+
+function resolveWorkflowSourceForNode(nodeId, visited = new Set()) {
+  const node = state.nodes?.[nodeId];
+  if (!node) return fallbackWorkflowSourceForNode(node);
+  if (visited.has(nodeId)) return fallbackWorkflowSourceForNode(node);
+  visited.add(nodeId);
+
+  const incoming = activeConnections()
+    .filter(([, to]) => to === nodeId)
+    .map(([from]) => [from, state.nodes[from]])
+    .filter(([, sourceNode]) => sourceNode);
+  const taskSource = incoming.find(([, sourceNode]) => sourceNode.role === "tasks");
+  if (taskSource) {
+    const [sourceNodeId, sourceNode] = taskSource;
+    const sourceSkuId = sourceNode.skuId || DEFAULT_SKU_ID;
+    const sourceCtx = getSkuContext(sourceSkuId);
+    return {
+      skuId: sourceSkuId,
+      sourceNodeId,
+      sourceNodeTitle: `${sourceNode.title || "生图任务"} · ${sourceCtx.platform || sourceSkuId}`,
+    };
+  }
+
+  const chainedSource = incoming.find(([, sourceNode]) => ["copywriting", "return_risk"].includes(sourceNode.role));
+  if (chainedSource) {
+    const resolved = resolveWorkflowSourceForNode(chainedSource[0], visited);
+    if (resolved?.skuId) return resolved;
+  }
+
+  return fallbackWorkflowSourceForNode(node);
+}
+
+function buildTextGenerationContextForNode(nodeId) {
+  const node = state.nodes?.[nodeId];
+  const source = resolveWorkflowSourceForNode(nodeId);
+  const workflow = buildTextGenerationContext(source.skuId);
+  workflow.sourceNodeId = source.sourceNodeId;
+  workflow.sourceNodeTitle = source.sourceNodeTitle;
+  if (node && workflow.skuId) node.skuId = workflow.skuId;
+  return workflow;
+}
+
+function normalizeSupplementalTasksNode(node) {
+  if (!node || node.role !== "supplemental_tasks") return node;
+  node.title ||= "补图任务";
+  node.type ||= "补图";
+  node.width = Math.max(560, Number(node.width) || 680);
+  node.height = Math.max(360, Number(node.height) || 420);
+  node.scale ||= 100;
+  node.notes ||= "根据退货风险建议自动生成的补充图片任务，可单张生成或本列生成。";
+  node.sourceRiskNodeId ||= "";
+  node.skuId ||= state.activeSkuId || DEFAULT_SKU_ID;
+  return node;
+}
+
+function supplementalNodeEntryForRiskNode(riskNodeId) {
+  return Object.entries(state.nodes || {})
+    .find(([, node]) => node?.role === "supplemental_tasks" && node.sourceRiskNodeId === riskNodeId)
+    || null;
+}
+
+function resolveSupplementalRiskSourceForNode(nodeId) {
+  const node = state.nodes?.[nodeId];
+  if (!node) return null;
+  if (node.sourceRiskNodeId && state.nodes[node.sourceRiskNodeId]?.role === "return_risk") {
+    return node.sourceRiskNodeId;
+  }
+  const incomingRisk = activeConnections()
+    .find(([from, to]) => to === nodeId && state.nodes[from]?.role === "return_risk");
+  return incomingRisk?.[0] || null;
+}
+
+function riskSuggestionTexts(data = {}) {
+  const risks = Array.isArray(data.risks) ? data.risks : [];
+  return [
+    ...(Array.isArray(data.missingVisuals) ? data.missingVisuals : []),
+    ...risks.flatMap((risk) => [risk.point, risk.reason, risk.action, risk.relatedTask]),
+    ...(Array.isArray(data.promptGuards) ? data.promptGuards : []),
+    data.summary,
+    data.note,
+  ]
+    .map((value) => String(value || "").trim())
+    .filter(Boolean);
+}
+
+function evidenceForSupplementBlueprint(blueprint, data = {}) {
+  const texts = riskSuggestionTexts(data);
+  const matched = texts.filter((text) => blueprint.keywords.some((keyword) => text.includes(keyword)));
+  return (matched.length ? matched : texts).slice(0, 3);
+}
+
+function buildSupplementalPrompt(blueprint, { riskNodeId, skuId, evidence }) {
+  const ctx = getSkuContext(skuId);
+  const references = describeReferenceInputs(skuId);
+  const evidenceText = evidence.length ? evidence.join("；") : "当前图片包仍有购买预期说明不足的风险。";
+  const specificDirections = {
+    size_fit: [
+      "画面重点展示真实上身比例、腰线、长度、袖长、裙摆/下摆位置和模特身高尺码参考。",
+      "可以做成真人上身说明图或详情页模块图，但不要生成乱码文字；如需要文字区域，保留干净留白或使用短标签式排版。",
+    ],
+    fabric_detail: [
+      "画面重点展示面料纹理、厚薄、垂感、领口、袖口、下摆、拉链、纽扣等能降低材质落差的细节。",
+      "优先使用近景或局部放大构图，细节必须来自参考服装，不要编造不存在的结构、Logo 或装饰。",
+    ],
+    side_back_fit: [
+      "画面重点补充侧面、背面、裙摆/下摆、腰线和整体轮廓，让用户理解正面图看不到的版型。",
+      "模特姿态自然克制，可以轻微转身或侧身站立，商品始终清楚完整，不要裁掉关键部位。",
+    ],
+  }[blueprint.kind] || [];
+  return [
+    `为${ctx.platform}${ctx.category}生成一张${blueprint.label}。`,
+    `目标画面比例为${blueprint.aspectRatio}，这是退货风险分析后的补充图片任务，不是重新设计主图。`,
+    `风险依据：${evidenceText}`,
+    `运营目的：${blueprint.purpose}`,
+    ...specificDirections,
+    `${references}必须保持服装参考图的原始颜色、廓形、长度、领口、袖型、腰线、下摆、图案和面料质感。`,
+    `画面风格保持${ctx.style}，突出${ctx.sellingPoints}，背景和模特只服务于说明商品。`,
+    "避免水印、乱码、错误 Logo、额外配饰、夸大营销字、肢体变形、服装细节变形和参考图中不存在的设计。",
+  ].join("\n");
+}
+
+function supplementalTaskDefinitionsForRiskNode(riskNodeId) {
+  const riskNode = state.nodes?.[riskNodeId];
+  if (!riskNode || riskNode.role !== "return_risk") return [];
+  const source = resolveWorkflowSourceForNode(riskNodeId);
+  const skuId = source.skuId || riskNode.skuId || DEFAULT_SKU_ID;
+  const nodeSegment = safeFileName(riskNodeId).toLowerCase();
+  return supplementalTaskBlueprints.slice(0, 3).map((blueprint) => {
+    const evidence = evidenceForSupplementBlueprint(blueprint, riskNode.riskData || {});
+    return {
+      id: `${blueprint.id}_${nodeSegment}`,
+      baseTaskId: blueprint.id,
+      label: blueprint.label,
+      type: "supplemental_image",
+      role: "supplemental",
+      purpose: blueprint.purpose,
+      aspectRatio: blueprint.aspectRatio,
+      deliveryPurposeId: "risk_supplement",
+      deliveryPurposeLabel: "风险补图",
+      sourceRiskNodeId: riskNodeId,
+      sourceTaskNodeId: source.sourceNodeId || "",
+      supplementKind: blueprint.kind,
+      riskPoint: evidence[0] || blueprint.label,
+      riskAction: evidence.join("；"),
+      prompt: buildSupplementalPrompt(blueprint, { riskNodeId, skuId, evidence }),
+    };
+  });
+}
+
+function upsertSupplementalItemsForRiskNode(riskNodeId) {
+  const definitions = supplementalTaskDefinitionsForRiskNode(riskNodeId);
+  const riskNode = state.nodes?.[riskNodeId];
+  const source = resolveWorkflowSourceForNode(riskNodeId);
+  const skuId = source.skuId || riskNode?.skuId || DEFAULT_SKU_ID;
+  const existing = state.items.filter((item) => item.sourceRiskNodeId === riskNodeId);
+  const existingByKind = new Map(existing.map((item) => [item.supplementKind || item.taskId, item]));
+  const items = definitions.map((definition, index) => {
+    const previous = existingByKind.get(definition.supplementKind);
+    if (previous) {
+      previous.skuId = skuId;
+      previous.taskId = definition.id;
+      previous.baseTaskId = definition.baseTaskId;
+      previous.label = definition.label;
+      previous.type = definition.type;
+      previous.role = "supplemental";
+      previous.purpose ||= definition.purpose;
+      previous.aspectRatio ||= definition.aspectRatio;
+      previous.deliveryPurposeId = definition.deliveryPurposeId;
+      previous.deliveryPurposeLabel = definition.deliveryPurposeLabel;
+      previous.sourceRiskNodeId = riskNodeId;
+      previous.sourceTaskNodeId = definition.sourceTaskNodeId;
+      previous.supplementKind = definition.supplementKind;
+      previous.riskPoint = definition.riskPoint;
+      previous.riskAction = definition.riskAction;
+      if (!previous.promptEdited && !latestCandidate(previous)) {
+        previous.prompt = definition.prompt;
+      }
+      previous.candidates ||= [];
+      previous.log ||= [];
+      previous.qualityChecks = normalizeQualityChecks(previous.qualityChecks);
+      return previous;
+    }
+    const item = createItem(definition, state.items.length + index, skuId);
+    item.prompt = definition.prompt;
+    item.promptEdited = false;
+    item.log.push({
+      title: `${definition.label} 已由退货风险生成`,
+      body: definition.riskAction || "用于补齐当前图片包的购买预期信息。",
+    });
+    return item;
+  });
+  const itemSet = new Set(items.map((item) => item.uid));
+  state.items = [
+    ...state.items.filter((item) => item.sourceRiskNodeId !== riskNodeId || itemSet.has(item.uid)),
+    ...items.filter((item) => !state.items.includes(item)),
+  ];
+  return items;
+}
+
+function ensureSupplementalTasksNode(riskNodeId) {
+  const riskNode = state.nodes?.[riskNodeId];
+  if (!riskNode || riskNode.role !== "return_risk") return null;
+  const existing = supplementalNodeEntryForRiskNode(riskNodeId);
+  if (existing) {
+    normalizeSupplementalTasksNode(existing[1]);
+    ensureWorkflowConnection(riskNodeId, existing[0]);
+    return existing[0];
+  }
+  const source = resolveWorkflowSourceForNode(riskNodeId);
+  const nodeId = `supplemental_tasks_${state.nodeCounter++}`;
+  state.nodes[nodeId] = normalizeSupplementalTasksNode({
+    role: "supplemental_tasks",
+    title: "补图任务",
+    type: "补图",
+    skuId: source.skuId || riskNode.skuId || DEFAULT_SKU_ID,
+    sourceRiskNodeId: riskNodeId,
+    x: riskNode.x,
+    y: riskNode.y + (riskNode.height || 420) + 90,
+    width: 680,
+    height: 420,
+    scale: 100,
+    notes: "根据退货风险建议自动生成的补充图片任务，可单张生成或本列生成。",
+  });
+  ensureWorkflowConnection(riskNodeId, nodeId);
+  return nodeId;
+}
+
+function openSupplementalTasksFromRisk(riskNodeId) {
+  const riskNode = state.nodes?.[riskNodeId];
+  if (!riskNode || riskNode.role !== "return_risk") return;
+  if (!riskNode.riskData) {
+    showRunToast("请先完成风险分析", ["补图任务需要读取退货风险里的建议补图、风险动作和提示词约束。"]);
+    return;
+  }
+  const items = upsertSupplementalItemsForRiskNode(riskNodeId);
+  const nodeId = ensureSupplementalTasksNode(riskNodeId);
+  state.activeSkuId = state.nodes[nodeId]?.skuId || state.activeSkuId || DEFAULT_SKU_ID;
+  state.selectedNodeId = nodeId;
+  state.selectedNodeIds = [nodeId];
+  state.selectedId = items[0]?.uid || null;
+  render();
+}
+
+function taskCandidateSummary(item) {
+  const latest = latestCandidate(item);
+  const stats = qualityCheckStats(item);
+  return {
+    uid: item.uid,
+    label: item.label,
+    type: item.type,
+    taskId: item.taskId,
+    baseTaskId: item.baseTaskId || item.taskId,
+    purpose: item.purpose,
+    aspectRatio: item.aspectRatio || "1:1",
+    deliveryPurposeLabel: item.deliveryPurposeLabel || "",
+    status: item.status,
+    version: item.version,
+    hasImage: Boolean(latest?.url),
+    imageUrl: latest?.url || "",
+    imagePath: latest ? candidateStorageLabel(latest) : "",
+    prompt: item.prompt || "",
+    promptExcerpt: String(item.prompt || "").slice(0, 260),
+    quality: {
+      passed: stats.passed,
+      total: stats.total,
+      complete: stats.complete,
+    },
+  };
+}
+
+function buildTextGenerationContext(skuId = DEFAULT_SKU_ID) {
+  const normalizedSkuId = skuId || DEFAULT_SKU_ID;
+  const ctx = getSkuContext(normalizedSkuId);
+  const tasks = itemsForSku(normalizedSkuId).map(taskCandidateSummary);
+  const generatedTasks = tasks.filter((task) => task.hasImage);
+  const approvedTasks = tasks.filter((task) => task.status === "approved");
+  const missingTasks = tasks.filter((task) => !task.hasImage);
+  return {
+    skuId: normalizedSkuId,
+    sku: ctx,
+    deliveryPurposes: activeDeliveryPurposeDefinitionsForSku(normalizedSkuId).map((purpose) => ({
+      id: purpose.id,
+      label: purpose.label,
+      summary: purpose.summary,
+    })),
+    deliverySummary: selectedDeliverySummaryForSku(normalizedSkuId),
+    referenceStatus: referenceAssetDefinitions.map((definition) => ({
+      id: definition.id,
+      label: definition.label,
+      required: Boolean(definition.required),
+      hasImage: Boolean(getReferenceImageForSku(normalizedSkuId, definition.id)),
+      fileName: normalizedSkuId === DEFAULT_SKU_ID
+        ? getReferenceAsset(definition.id).fileName
+        : getSku(normalizedSkuId)[`${definition.id}FileName`] || "",
+    })),
+    taskSummary: {
+      total: tasks.length,
+      generated: generatedTasks.length,
+      approved: approvedTasks.length,
+      missing: missingTasks.length,
+    },
+    tasks,
+    generatedTasks,
+    approvedTasks,
+    missingTasks,
+  };
+}
+
+function createDownstreamWorkflowNode(skuId, role) {
+  const template = nodeTemplates.find((node) => node.role === role);
+  if (!template) return null;
+  const [taskNodeId, taskNode] = taskNodeEntryForSku(skuId);
+  const copyEntry = downstreamNodeEntryForSku(skuId, "copywriting");
+  const anchorNode = role === "return_risk" && copyEntry ? copyEntry[1] : taskNode || defaultNodes.tasks;
+  const nodeId = `${role}_${state.nodeCounter++}`;
+  state.nodes[nodeId] = {
+    role,
+    title: template.title,
+    type: template.type,
+    skuId: skuId || DEFAULT_SKU_ID,
+    x: (anchorNode?.x || 0) + (anchorNode?.width || template.width) + 120,
+    y: anchorNode?.y || taskNode?.y || defaultNodes.tasks.y,
+    width: template.width,
+    height: template.height,
+    scale: 100,
+    notes: role === "copywriting"
+      ? "读取当前平台任务列的图片、提示词和卖点，生成标题、卖点文案和种草短文。"
+      : "读取当前平台任务列的图片、提示词和质检状态，提示退货风险和需要补齐的素材。",
+  };
+
+  if (role === "copywriting" && taskNodeId) {
+    ensureWorkflowConnection(taskNodeId, nodeId);
+  }
+  if (role === "return_risk") {
+    const fromNodeId = copyEntry?.[0] || taskNodeId;
+    if (fromNodeId) ensureWorkflowConnection(fromNodeId, nodeId);
+  }
+  return nodeId;
+}
+
+function ensureDownstreamWorkflowNode(skuId, role) {
+  const normalizedSkuId = skuId || DEFAULT_SKU_ID;
+  const existing = downstreamNodeEntryForSku(normalizedSkuId, role);
+  return existing?.[0] || createDownstreamWorkflowNode(normalizedSkuId, role);
+}
+
+function ensureWorkflowReviewChain(skuId = DEFAULT_SKU_ID) {
+  const normalizedSkuId = skuId || DEFAULT_SKU_ID;
+  const copyNodeId = ensureDownstreamWorkflowNode(normalizedSkuId, "copywriting");
+  const riskNodeId = ensureDownstreamWorkflowNode(normalizedSkuId, "return_risk");
+  let supplementNodeId = null;
+  if (riskNodeId) {
+    supplementNodeId = ensureSupplementalTasksNode(riskNodeId);
+  }
+  return { copyNodeId, riskNodeId, supplementNodeId };
+}
+
+function ensureWorkflowReviewChainsForTaskNodes() {
+  Object.values(state.nodes || {})
+    .filter((node) => node?.role === "tasks")
+    .forEach((node) => ensureWorkflowReviewChain(node.skuId || DEFAULT_SKU_ID));
+}
+
+async function openAndGenerateDownstreamNode(skuId, role) {
+  const nodeId = ensureDownstreamWorkflowNode(skuId, role);
+  if (!nodeId) return;
+  state.activeSkuId = skuId || DEFAULT_SKU_ID;
+  setSelectedNode(nodeId);
+  render();
+  if (role === "copywriting") {
+    await generateCopyForNode(nodeId);
+  } else if (role === "return_risk") {
+    await generateReturnRiskForNode(nodeId);
+  }
+}
+
 function candidateImageGroup(item) {
   return allCandidateImages(item).map((image) => ({
     ...image,
@@ -728,11 +1562,13 @@ function referenceAssetStatusText() {
   return activeCount > 1 ? `参考素材 ${activeCount} 张` : "服装图已上传";
 }
 
-function describeReferenceInputs() {
-  const garment = hasGarmentReference()
+function describeReferenceInputs(skuId = DEFAULT_SKU_ID) {
+  const garmentImage = getReferenceImageForSku(skuId, "garment");
+  const modelImage = getReferenceImageForSku(skuId, "model");
+  const garment = garmentImage
     ? "已提供服装参考图，必须以它约束服装颜色、版型、长度和结构细节。"
     : "缺少服装参考图，生成前需要补充。";
-  const model = getReferenceImage("model")
+  const model = modelImage
     ? "已提供模特参考图，尽量保持模特脸型、发型、身材比例、气质和出镜感觉。"
     : "未提供模特参考图，可生成默认电商模特。";
   return `${garment}${model}`;
@@ -825,44 +1661,85 @@ function resizeImageFileToDataUrl(file) {
   });
 }
 
-function makePrompt(task) {
-  const ctx = getSkuContext();
-  const references = describeReferenceInputs();
+function makePrompt(task, skuId) {
+  const effectiveSkuId = skuId ?? task?.skuId ?? DEFAULT_SKU_ID;
+  const ctx = getSkuContext(effectiveSkuId);
+  const references = describeReferenceInputs(effectiveSkuId);
   const stable = `${references}必须保持服装参考图的原始色系、廓形、长度、领口、腰线、袖型、下摆和可见结构细节。`;
+  const baseId = task.baseTaskId || task.id;
+  const aspectRatio = task.aspectRatio || "1:1";
+  if (task?.type === "supplemental_image" || String(baseId || "").startsWith("supplement_")) {
+    return task.prompt || [
+      `为${ctx.platform}${ctx.category}生成一张${task.label || "补充说明图"}。`,
+      `目标画面比例为${aspectRatio}，用途是：${task.purpose || "补充当前图片包没有说明清楚的信息"}`,
+      `${stable}`,
+      "画面必须服务于降低购买误解，主体商品清楚，避免水印、乱码、错误 Logo、夸大文字和参考服装中不存在的细节。",
+    ].join("\n");
+  }
+  const deliveryHint = task.deliveryPurposeLabel ? `平台任务是${task.deliveryPurposeLabel}，` : "";
+  const ratioHint = `${deliveryHint}目标画面比例为${aspectRatio}，请按这个版位重新构图，不要简单裁切。人物全身、裙摆、袖口、鞋子和商品关键细节不能被裁掉。`;
   const prompts = {
-    main: `为${ctx.platform}生成一张电商主图，主体是服装参考图中的${ctx.category}。视觉目标是快速展示${ctx.style}风格和${ctx.sellingPoints}卖点。${stable}画面需要商品突出、移动端易读，适合商品卡或列表第一视觉。避免杂乱背景、文字、水印、服装细节变形、夸张摆拍或过度写真感。`,
-    clean: `为服装参考图中的${ctx.category}生成一张干净商品展示图。使用白色或极简背景，商品居中，轮廓清晰，方便用户检查版型和细节。${stable}不要添加模特身体、道具、文字、Logo、水印或参考图中不存在的设计细节。`,
-    model: `生成一张真实可信的电商模特图，模特穿着服装参考图中的${ctx.category}。目标风格是${ctx.style}，卖点是${ctx.sellingPoints}。使用自然全身站姿，清楚展示腰线、长度、正面廓形和穿着比例。${stable}如果提供了模特参考图，需要让模特身份和气质明显来自模特参考图；模特和姿势要服务于商品展示，不要抢走服装主体。`,
-    scene: `为${ctx.platform}生成一张${ctx.category}场景图。场景方向是干净可信的${ctx.style}生活场景。画面要支持${ctx.sellingPoints}卖点。${stable}使用干净构图和自然光线，避免背景过乱、额外文字和服装设计变化。`,
-    detail: `生成一张电商细节图，重点展示服装参考图中${ctx.category}的腰线、下摆、面料或结构细节。目标是表现${ctx.sellingPoints}。如果没有真实细节参考图，只做通用可信表达，不要编造精确结构、虚假标签、Logo 或参考服装中不存在的细节。`,
-    module: `为${ctx.platform}生成一张商品详情模块图，用来说明${ctx.sellingPoints}。以服装参考图中的${ctx.category}作为视觉主体，结合简短辅助文案，整体设计干净。${stable}避免文字过密、夸大宣传和干扰服装展示的视觉元素。`,
+    main: `为${ctx.platform}生成一张电商主图，主体是服装参考图中的${ctx.category}。${ratioHint}视觉目标是快速展示${ctx.style}风格和${ctx.sellingPoints}卖点。${stable}画面需要商品突出、移动端易读，适合商品卡或列表第一视觉。避免杂乱背景、文字、水印、服装细节变形、夸张摆拍或过度写真感。`,
+    cover: `为${ctx.platform}生成一张移动端封面图，主体是服装参考图中的${ctx.category}。${ratioHint}封面需要第一眼看清穿搭和商品轮廓，适合信息流缩略图。突出${ctx.style}风格和${ctx.sellingPoints}，避免过多文字、水印、错误 Logo 和服装细节变化。${stable}`,
+    clean: `为服装参考图中的${ctx.category}生成一张干净商品展示图。${ratioHint}使用白色或极简背景，商品居中，轮廓清晰，方便用户检查版型和细节。${stable}不要添加模特身体、道具、文字、Logo、水印或参考图中不存在的设计细节。`,
+    model: `生成一张真实可信的电商模特图，模特穿着服装参考图中的${ctx.category}。${ratioHint}目标风格是${ctx.style}，卖点是${ctx.sellingPoints}。使用自然全身站姿，清楚展示腰线、长度、正面廓形和穿着比例。${stable}如果提供了模特参考图，需要让模特身份和气质明显来自模特参考图；模特和姿势要服务于商品展示，不要抢走服装主体。`,
+    scene: `为${ctx.platform}生成一张${ctx.category}场景图。${ratioHint}场景方向是干净可信的${ctx.style}生活场景。画面要支持${ctx.sellingPoints}卖点。${stable}使用干净构图和自然光线，避免背景过乱、额外文字和服装设计变化。`,
+    xhs_note: `生成一张小红书风格种草图。${ratioHint}画面要像真实穿搭分享，主体穿着服装参考图中的${ctx.category}，突出${ctx.style}风格和${ctx.sellingPoints}。构图适合移动端浏览，保留商品完整比例，不要生成夸张营销字、错误品牌或虚假细节。${stable}`,
+    detail: `生成一张电商细节图，重点展示服装参考图中${ctx.category}的腰线、下摆、面料或结构细节。${ratioHint}目标是表现${ctx.sellingPoints}。如果没有真实细节参考图，只做通用可信表达，不要编造精确结构、虚假标签、Logo 或参考服装中不存在的细节。`,
+    module: `为${ctx.platform}生成一张商品详情卖点模块图，用来说明${ctx.sellingPoints}。${ratioHint}以服装参考图中的${ctx.category}作为视觉主体，结合简短辅助文案，整体设计干净。${stable}避免文字过密、夸大宣传和干扰服装展示的视觉元素。`,
+    detail_long: `为${ctx.platform}生成一张详情页竖版模块图。${ratioHint}围绕服装参考图中的${ctx.category}展示版型、长度、面料质感和${ctx.sellingPoints}，画面适合详情页向下浏览。可以预留少量文案区域，但不要生成乱码、错误 Logo 或不存在的商品细节。${stable}`,
   };
-  return prompts[task.id];
+  return prompts[baseId] || prompts.main;
 }
 
-function createItem(task, index) {
-  const ctx = getSkuContext();
+function taskUidPrefixForSku(skuId = DEFAULT_SKU_ID) {
+  return skuId && skuId !== DEFAULT_SKU_ID ? `${safeFileName(skuId).toLowerCase()}_` : "";
+}
+
+function taskUidOrdinal(item, fallbackIndex = 0) {
+  const match = String(item?.uid || "").match(/_(\d{3})$/);
+  return match?.[1] || String((Number(fallbackIndex) || 0) + 1).padStart(3, "0");
+}
+
+function buildTaskItemUid(taskId, skuId = DEFAULT_SKU_ID, ordinal = "001") {
+  const ctx = getSkuContext(skuId);
+  return `${taskUidPrefixForSku(skuId)}${ctx.platformKey}_${ctx.categoryKey}_${taskId}_${ordinal}`;
+}
+
+function createItem(task, index, skuId = DEFAULT_SKU_ID) {
   return {
-    uid: `${ctx.platformKey}_${ctx.categoryKey}_${task.id}_${String(index + 1).padStart(3, "0")}`,
+    uid: buildTaskItemUid(task.id, skuId, String(index + 1).padStart(3, "0")),
+    skuId,
     taskId: task.id,
+    baseTaskId: task.baseTaskId || task.id,
     label: task.label,
     type: task.type,
     purpose: task.purpose,
+    aspectRatio: task.aspectRatio || "1:1",
+    deliveryPurposeId: task.deliveryPurposeId || "",
+    deliveryPurposeLabel: task.deliveryPurposeLabel || "",
     scale: 100,
     version: 1,
     status: "planned",
-    prompt: makePrompt(task),
+    prompt: makePrompt(task, skuId),
+    promptEdited: Boolean(task.promptEdited),
     candidates: [],
     selectedImage: "",
     qualityChecks: createEmptyQualityChecks(),
     error: "",
     log: [],
+    role: task.role || "",
+    sourceRiskNodeId: task.sourceRiskNodeId || "",
+    sourceTaskNodeId: task.sourceTaskNodeId || "",
+    supplementKind: task.supplementKind || "",
+    riskPoint: task.riskPoint || "",
+    riskAction: task.riskAction || "",
   };
 }
 
 function createDefaultPlan() {
   ensureDefaultWorkflowNodes();
-  state.items = taskDefinitions.map(createItem);
+  state.items = getPlannedTaskDefinitions().map(createItem);
   state.selectedNodeId = "tasks";
   state.selectedNodeIds = ["tasks"];
   state.selectedId = state.items[0]?.uid || null;
@@ -871,10 +1748,117 @@ function createDefaultPlan() {
   render();
 }
 
+function syncTasksToDeliveryPlan(skuId = DEFAULT_SKU_ID) {
+  const normalizedSkuId = skuId || DEFAULT_SKU_ID;
+  const plannedTasks = getPlannedTaskDefinitionsForSku(normalizedSkuId);
+  const otherItems = state.items.filter((item) => (item.skuId || DEFAULT_SKU_ID) !== normalizedSkuId);
+  const skuItems = state.items.filter((item) => (item.skuId || DEFAULT_SKU_ID) === normalizedSkuId);
+  const supplementalItems = skuItems.filter(isSupplementalItem);
+  const regularSkuItems = skuItems.filter((item) => !isSupplementalItem(item));
+  const existing = new Map(regularSkuItems.map((item) => [deliveryTaskKeyFromItem(item), item]));
+  const nextSkuItems = plannedTasks.map((task, index) => {
+    const previous = existing.get(deliveryTaskKey(task));
+    if (!previous) return createItem(task, index, normalizedSkuId);
+    previous.skuId = normalizedSkuId;
+    previous.taskId = task.id;
+    previous.baseTaskId = task.baseTaskId || task.id;
+    previous.label = task.label;
+    previous.type = task.type;
+    previous.purpose = task.purpose;
+    previous.aspectRatio = task.aspectRatio || previous.aspectRatio || "1:1";
+    previous.deliveryPurposeId = task.deliveryPurposeId || "";
+    previous.deliveryPurposeLabel = task.deliveryPurposeLabel || "";
+    previous.prompt = makePrompt(task, normalizedSkuId);
+    return previous;
+  });
+  state.items = [...otherItems, ...nextSkuItems, ...supplementalItems];
+  state.selectedId = state.items.some((item) => item.uid === state.selectedId) ? state.selectedId : nextSkuItems[0]?.uid || null;
+}
+
+function selectDeliveryPurpose(purposeId) {
+  const allowed = new Set(deliveryPurposeDefinitions.map((item) => item.id));
+  if (!allowed.has(purposeId)) return;
+  state.deliveryPurposes = [purposeId];
+  const purpose = deliveryPurposeDefinitions.find((item) => item.id === purposeId);
+  if (purpose?.platformKey && els.platform.value !== purpose.platformKey) {
+    els.platform.value = purpose.platformKey;
+  }
+  syncTasksToDeliveryPlan();
+  refreshPrompts(false);
+  render();
+}
+
+function applyStrategyToTaskColumn(skuId = state.activeSkuId || DEFAULT_SKU_ID) {
+  const targetSkuId = skuId || DEFAULT_SKU_ID;
+  const selectedPurposeId = selectedDeliveryPurposes()[0] || defaultDeliveryPurposes[0];
+  if (targetSkuId === DEFAULT_SKU_ID) {
+    syncDefaultSkuFromDom();
+  } else {
+    const sku = getSku(targetSkuId);
+    sku.platform = els.platform.value;
+    sku.category = els.category.value;
+    sku.customCategory = els.customCategory.value;
+    sku.style = els.style.value;
+    sku.customStyle = els.customStyle.value;
+    sku.sellingPoints = els.sellingPoints.value;
+    sku.deliveryPurposes = [selectedPurposeId];
+    const purpose = deliveryPurposeDefinitions.find((item) => item.id === selectedPurposeId);
+    sku.label = purpose?.label || sku.label || "平台任务";
+    const nodeEntry = Object.entries(state.nodes || {}).find(([, node]) => node?.role === "tasks" && (node.skuId || DEFAULT_SKU_ID) === targetSkuId);
+    if (nodeEntry) {
+      nodeEntry[1].title = `生图任务 · ${sku.label}`;
+      nodeEntry[1].notes = `${sku.label}的平台生图任务，共用前面的服装库和模特库。`;
+    }
+  }
+  syncTasksToDeliveryPlan(targetSkuId);
+  refreshPrompts(false);
+  render();
+}
+
+function updateSelectedItemAspectRatio(aspectRatio) {
+  const item = selectedItem();
+  if (!item || !supportedImageAspectRatios().includes(aspectRatio)) return;
+  const previousRatio = item.aspectRatio || "1:1";
+  if (previousRatio === aspectRatio) return;
+  const hadCandidates = (item.candidates || []).some((candidate) => candidate?.url);
+  const skuId = item.skuId || DEFAULT_SKU_ID;
+  item.baseTaskId = baseTaskIdForTask(item);
+  item.aspectRatio = aspectRatio;
+  item.taskId = `${item.baseTaskId}_${aspectKey(aspectRatio)}`;
+  item.uid = buildTaskItemUid(item.taskId, skuId, taskUidOrdinal(item));
+  if (hadCandidates) {
+    item.version += 1;
+    item.selectedImage = "";
+    item.status = "needs_revision";
+  } else if (item.status !== "generating") {
+    item.status = "planned";
+  }
+  item.prompt = makePrompt(getTaskDefinitionForItem(item), item.skuId || DEFAULT_SKU_ID);
+  item.qualityChecks = createEmptyQualityChecks();
+  item.log ||= [];
+  item.log.push({
+    title: `${item.label} 比例已改为 ${aspectRatio}`,
+    body: hadCandidates
+      ? `原比例 ${previousRatio} 的候选图已保留在历史记录中，当前任务已进入待修改状态，可按新比例重新生成。`
+      : `原比例 ${previousRatio} 已替换为 ${aspectRatio}，提示词已同步更新。`,
+  });
+  state.selectedId = item.uid;
+  render();
+}
+
 function ensureDefaultWorkflowNodes() {
+  pruneLegacyWorkflowNodes();
   Object.entries(defaultNodes).forEach(([nodeId, defaultNode]) => {
-    if (state.nodes[nodeId]) return;
-    state.nodes[nodeId] = structuredClone(defaultNode);
+    const current = state.nodes[nodeId];
+    state.nodes[nodeId] = current
+      ? { ...structuredClone(defaultNode), ...current, width: current.width || defaultNode.width, height: current.height || defaultNode.height, scale: current.scale || defaultNode.scale }
+      : structuredClone(defaultNode);
+  });
+}
+
+function pruneLegacyWorkflowNodes() {
+  ["platform", "category", "style", "selling", "reference", "package"].forEach((nodeId) => {
+    if (state.nodes?.[nodeId]) delete state.nodes[nodeId];
   });
 }
 
@@ -909,9 +1893,12 @@ function addWorkflowNode(role, position = null, sourceLink = null) {
     role,
     title: template.title,
     type: template.type,
+    assetId: template.assetId,
+    skuId: ["tasks", "copywriting", "return_risk", "supplemental_tasks"].includes(role) ? (state.activeSkuId || DEFAULT_SKU_ID) : undefined,
     x: nextX,
     y: position ? position.y : placementSource.y + 40,
     width: template.width,
+    height: template.height,
     scale: 100,
     notes: `${template.title}的补充节点，可拖动、缩放或删除。`,
   };
@@ -1017,7 +2004,30 @@ function selectedItem() {
 }
 
 function latestCandidate(item) {
-  return item.candidates?.filter((candidate) => candidate.version === item.version).at(-1) || null;
+  if (!item) return null;
+  const candidates = (item.candidates || []).filter((candidate) => candidate?.url);
+  const currentVersion = Number(item.version || 1);
+  const current = candidates.filter((candidate) => Number(candidate.version) === currentVersion).at(-1);
+  if (current) return current;
+
+  const selected = item.selectedImage
+    ? candidates.find((candidate) => candidate.url === item.selectedImage || candidate.currentUrl === item.selectedImage)
+    : null;
+  if (selected) return selected;
+
+  if (item.selectedImage && ["generated", "approved"].includes(item.status)) {
+    return {
+      url: item.selectedImage,
+      version: item.version,
+      source: "selected",
+    };
+  }
+
+  if (["generated", "approved"].includes(item.status)) {
+    return candidates.at(-1) || null;
+  }
+
+  return null;
 }
 
 function recoverInterruptedGeneratingItems() {
@@ -1070,8 +2080,8 @@ function imageAssetUrl(node) {
 }
 
 function suggestedVideoPromptForAsset(node) {
-  const ctx = getSkuContext();
   const sourceItem = imageAssetSourceItem(node);
+  const ctx = getSkuContext(sourceItem?.skuId || node?.skuId || DEFAULT_SKU_ID);
   const taskId = node?.sourceTaskId || sourceItem?.taskId || "";
   const sourceLabel = node?.sourceLabel || sourceItem?.label || "商品图";
   const shared = [
@@ -1165,6 +2175,8 @@ function getProjectSlug() {
 }
 
 function serializeState() {
+  ensureSkus();
+  syncDefaultSkuFromDom();
   return {
     schemaVersion: PROJECT_SCHEMA_VERSION,
     layoutVersion: CURRENT_LAYOUT_VERSION,
@@ -1175,7 +2187,11 @@ function serializeState() {
     selectedNodeId: state.selectedNodeId,
     selectedNodeIds: state.selectedNodeIds,
     selectedId: state.selectedId,
+    deliveryPurposes: state.deliveryPurposes,
     uploadedImage: state.uploadedImage,
+    skus: state.skus,
+    activeSkuId: state.activeSkuId,
+    skuCounter: state.skuCounter,
     referenceAssets: state.referenceAssets,
     assetLibrary: state.assetLibrary,
     items: state.items,
@@ -1233,18 +2249,48 @@ function applySavedState(saved) {
   state.selectedNodeId = saved.selectedNodeId || null;
   state.selectedNodeIds = Array.isArray(saved.selectedNodeIds) ? saved.selectedNodeIds : [];
   state.selectedId = saved.selectedId || null;
+  state.deliveryPurposes = normalizeDeliveryPurposes(saved.deliveryPurposes);
   state.uploadedImage = saved.uploadedImage || "";
   state.referenceAssets = normalizeReferenceAssets(saved.referenceAssets, saved.uploadedImage);
   state.assetLibrary = normalizeAssetLibrary(saved.assetLibrary);
+  if (Array.isArray(saved.skus) && saved.skus.length) {
+    state.skus = saved.skus.map((sku) => createSkuRecord(sku.id || DEFAULT_SKU_ID, sku));
+    state.activeSkuId = saved.activeSkuId || state.skus[0].id;
+    state.skuCounter = Number(saved.skuCounter) || nextSkuCounterFromSkus(state.skus);
+  } else {
+    state.skus = [createSkuRecord(DEFAULT_SKU_ID, { label: "SKU 1" })];
+    state.activeSkuId = DEFAULT_SKU_ID;
+    state.skuCounter = 2;
+  }
+  ensureSkus();
+  syncDefaultSkuFromDom();
   state.items = Array.isArray(saved.items) ? saved.items : [];
+  const loadedItemsHadDeliveryPlan = state.items.some((item) => item.deliveryPurposeId || item.deliveryPurposeLabel);
   state.items.forEach((item) => {
+    item.skuId ||= DEFAULT_SKU_ID;
     item.candidates ||= [];
     item.selectedImage ||= "";
+    const task = getTaskDefinitionForItem(item) || taskDefinitionById(item.taskId);
+    item.baseTaskId ||= task?.baseTaskId || task?.id || item.taskId;
+    item.aspectRatio ||= task?.aspectRatio || "1:1";
+    item.deliveryPurposeId ||= task?.deliveryPurposeId || "";
+    item.deliveryPurposeLabel ||= task?.deliveryPurposeLabel || "";
+    item.role ||= item.sourceRiskNodeId ? "supplemental" : "";
+    item.sourceRiskNodeId ||= "";
+    item.sourceTaskNodeId ||= "";
+    item.supplementKind ||= "";
+    item.riskPoint ||= "";
+    item.riskAction ||= "";
+    item.promptEdited = Boolean(item.promptEdited);
     item.qualityChecks = normalizeQualityChecks(item.qualityChecks);
     refreshComputedQualityChecks(item);
     item.error ||= "";
     item.log ||= [];
   });
+  const loadedItemsHaveGeneratedImages = state.items.some((item) => (item.candidates || []).some((candidate) => candidate?.url));
+  if (!loadedItemsHadDeliveryPlan && !loadedItemsHaveGeneratedImages) {
+    syncTasksToDeliveryPlan();
+  }
   state.nodes = saved.nodes && typeof saved.nodes === "object" ? saved.nodes : structuredClone(defaultNodes);
   state.extraConnections = Array.isArray(saved.extraConnections) ? saved.extraConnections : [];
   state.nodeCounter = Number(saved.nodeCounter) || 1;
@@ -1285,15 +2331,34 @@ function normalizeReferenceAssets(savedAssets, legacyUploadedImage = "") {
   return assets;
 }
 
+function expandWorkflowNodesForCurrentLayout() {
+  Object.values(state.nodes || {}).forEach((node) => {
+    if (!node) return;
+    if (node.role === "sku_strategy") {
+      node.width = Math.max(Number(node.width) || 0, defaultNodes.sku_strategy.width);
+      node.height = Math.max(Number(node.height) || 0, defaultNodes.sku_strategy.height);
+    }
+    if (node.role === "tasks") {
+      node.width = Math.max(Number(node.width) || 0, defaultNodes.tasks.width);
+      node.height = Math.max(Number(node.height) || 0, defaultNodes.tasks.height);
+    }
+  });
+}
+
 function sanitizeLoadedState() {
   state.referenceAssets = normalizeReferenceAssets(state.referenceAssets, state.uploadedImage);
   state.assetLibrary = normalizeAssetLibrary(state.assetLibrary);
   ["review", "export"].forEach((nodeId) => {
     if (state.nodes?.[nodeId]) delete state.nodes[nodeId];
   });
+  pruneLegacyWorkflowNodes();
+  ensureDefaultWorkflowNodes();
+  ensureWorkflowReviewChainsForTaskNodes();
+  expandWorkflowNodesForCurrentLayout();
   Object.values(state.nodes || {}).forEach((node) => {
     if (node?.role === "image_asset") normalizeImageAssetNode(node);
     if (node?.role === "video_result") normalizeVideoResultNode(node);
+    if (node?.role === "supplemental_tasks") normalizeSupplementalTasksNode(node);
   });
   recoverInterruptedGeneratingItems();
   if (state.items.length > 0) {
@@ -1356,7 +2421,7 @@ function canUseNodeSide(nodeId, side) {
   const node = state.nodes[nodeId];
   if (!node) return false;
   const role = node.role || nodeId;
-  if (side === "left") return role !== "platform" && !nodeHasIncoming(nodeId);
+  if (side === "left") return !["garment_library", "model_library"].includes(role) && !nodeHasIncoming(nodeId);
   return role !== "export" && role !== "video_result" && !nodeHasOutgoing(nodeId);
 }
 
@@ -1403,18 +2468,66 @@ function stopNodeControlEvents(element) {
   });
 }
 
+function applyImageAspectToPreview(image) {
+  const apply = () => {
+    if (!image.naturalWidth || !image.naturalHeight) return;
+    const preview = image.closest(".canvas-library-preview");
+    if (!preview) return;
+    preview.style.aspectRatio = `${image.naturalWidth} / ${image.naturalHeight}`;
+    preview.classList.toggle("portrait", image.naturalHeight > image.naturalWidth);
+  };
+  if (image.complete) {
+    apply();
+  } else {
+    image.addEventListener("load", apply, { once: true });
+  }
+}
+
+function taskNodeGridMetrics(nodeId, node = state.nodes[nodeId]) {
+  if (!node || (node.role || nodeId) !== "tasks") return null;
+  const skuId = node.skuId || DEFAULT_SKU_ID;
+  const taskCount = Math.max(1, state.items.filter((item) => (item.skuId || DEFAULT_SKU_ID) === skuId).length);
+  const width = Number(node.width) || defaultNodes.tasks.width;
+  const height = Number(node.height) || defaultNodes.tasks.height;
+  const columns = Math.max(1, Math.floor(width / 220));
+  const rows = Math.max(1, Math.ceil(taskCount / columns));
+  const gap = Math.min(14, Math.max(8, width / 72));
+  const reservedHeight = 106;
+  const availableHeight = Math.max(148, height - reservedHeight - (rows - 1) * gap);
+  return {
+    rows,
+    rowHeight: Math.max(148, Math.floor(availableHeight / rows)),
+  };
+}
+
+function applyTaskNodeLayoutVars(element, nodeId, node = state.nodes[nodeId]) {
+  const metrics = taskNodeGridMetrics(nodeId, node);
+  if (!metrics) return;
+  element.style.setProperty("--task-row-count", String(metrics.rows));
+  element.style.setProperty("--task-row-height", `${metrics.rowHeight}px`);
+}
+
 function createNode(nodeId) {
   const node = state.nodes[nodeId];
   const role = node.role || nodeId;
   const wrapper = document.createElement("section");
   const isSelected = state.selectedNodeIds.includes(nodeId);
   const selectionClass = state.selectedNodeId === nodeId ? "selected" : isSelected ? "multi-selected" : "";
-  wrapper.className = `workflow-node role-${role} ${node.width >= 300 ? "wide" : ""} ${["tasks", "review", "image_asset", "video_result"].includes(role) ? "tall" : ""} ${selectionClass}`;
+  wrapper.className = `workflow-node role-${role} ${node.width >= 300 ? "wide" : ""} ${["tasks", "review", "sku_strategy", "image_asset", "video_result", "copywriting", "return_risk", "supplemental_tasks"].includes(role) ? "tall" : ""} ${selectionClass}`;
   wrapper.dataset.nodeId = nodeId;
   wrapper.style.left = `${node.x}px`;
   wrapper.style.top = `${node.y}px`;
   wrapper.style.width = `${node.width}px`;
+  if (node.height) {
+    wrapper.style.height = `${node.height}px`;
+    wrapper.style.setProperty("--node-height", `${node.height}px`);
+  } else {
+    wrapper.style.removeProperty("height");
+    wrapper.style.removeProperty("--node-height");
+  }
   wrapper.style.transform = `scale(${(node.scale || 100) / 100})`;
+  wrapper.style.setProperty("--node-width", `${node.width}px`);
+  applyTaskNodeLayoutVars(wrapper, nodeId, node);
 
   const label = document.createElement("div");
   label.className = "node-floating-title";
@@ -1426,7 +2539,7 @@ function createNode(nodeId) {
   header.innerHTML = `<span></span><span class="node-type">${node.type}</span>`;
   wrapper.appendChild(header);
 
-  if (role !== "platform" || nodeId !== "platform") {
+  if (!["garment_library", "model_library"].includes(role)) {
     const portIn = document.createElement("span");
     portIn.className = "port in";
     wrapper.appendChild(portIn);
@@ -1453,6 +2566,16 @@ function createNode(nodeId) {
   fillNodeBody(nodeId, body);
   wrapper.appendChild(body);
 
+  if (canResizeNode(role)) {
+    const resizeHandle = document.createElement("button");
+    resizeHandle.className = "node-resize-handle";
+    resizeHandle.type = "button";
+    resizeHandle.title = "拖动调整节点大小";
+    resizeHandle.setAttribute("aria-label", "拖动调整节点大小");
+    setupNodeResize(resizeHandle, wrapper, nodeId);
+    wrapper.appendChild(resizeHandle);
+  }
+
   wrapper.addEventListener("click", (event) => {
     event.stopPropagation();
     if (wrapper.dataset.wasDragged === "true") {
@@ -1466,10 +2589,178 @@ function createNode(nodeId) {
   return wrapper;
 }
 
+function canResizeNode(role) {
+  return ["tasks", "sku_strategy", "image_asset", "video_result", "custom", "copywriting", "return_risk", "supplemental_tasks"].includes(role);
+}
+
 function fillNodeBody(nodeId, body) {
   const ctx = getSkuContext();
   const node = state.nodes[nodeId];
   const role = node.role || nodeId;
+  if (["garment_library", "model_library"].includes(role)) {
+    const assetId = node.assetId || (role === "model_library" ? "model" : "garment");
+    const definition = referenceAssetDefinitions.find((asset) => asset.id === assetId);
+    const asset = getReferenceAsset(assetId);
+    body.innerHTML = `
+      <div class="canvas-library-node ${asset.image ? "filled" : "empty"}">
+        <button type="button" class="canvas-library-preview" ${asset.image ? `data-preview-src="${asset.image}" data-preview-caption="${escapeHtml(definition?.label || node.title)}"` : ""}>
+          ${asset.image
+            ? `<img src="${asset.image}" alt="${escapeHtml(definition?.label || node.title)}" data-auto-aspect draggable="false" />`
+            : `<span>${escapeHtml(assetId === "garment" ? "添加服装参考图" : "添加模特参考图")}</span>`}
+        </button>
+        <div class="canvas-library-actions">
+          <button type="button" data-reference-library="${assetId}">${assetId === "garment" ? "服装库" : "模特库"}</button>
+          <label>
+            上传
+            <input type="file" accept="image/*" data-reference-upload="${assetId}" />
+          </label>
+          ${asset.image ? `<button type="button" data-reference-clear="${assetId}">移除</button>` : ""}
+        </div>
+      </div>
+    `;
+    body.querySelectorAll("[data-reference-upload]").forEach((upload) => {
+      stopNodeControlEvents(upload);
+      upload.addEventListener("change", () => {
+        setReferenceAssetFromFile(upload.dataset.referenceUpload, upload.files?.[0]);
+      });
+    });
+    body.querySelectorAll("[data-reference-clear]").forEach((button) => {
+      stopNodeControlEvents(button);
+      button.addEventListener("click", () => {
+        clearReferenceAsset(button.dataset.referenceClear);
+      });
+    });
+    body.querySelectorAll("[data-reference-library]").forEach((button) => {
+      stopNodeControlEvents(button);
+      button.addEventListener("click", () => {
+        openAssetPicker(button.dataset.referenceLibrary);
+      });
+    });
+    body.querySelectorAll(".canvas-library-preview[data-preview-src]").forEach((preview) => {
+      preview.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        if (preview.closest(".workflow-node")?.dataset.wasDragged === "true") return;
+        openImageLightbox(preview.dataset.previewSrc, preview.dataset.previewCaption || "图片预览");
+      });
+    });
+    body.querySelectorAll("[data-auto-aspect]").forEach(applyImageAspectToPreview);
+  }
+  if (role === "sku_strategy") {
+    body.innerHTML = `
+      <div class="sku-strategy-node">
+        <label data-strategy-field="platform"><span>平台</span></label>
+        <label data-strategy-field="category"><span>品类</span></label>
+        <label data-strategy-field="style"><span>风格</span></label>
+        <label data-strategy-field="selling" class="strategy-selling"><span>卖点</span></label>
+        <section class="strategy-delivery">
+          <div class="strategy-delivery-head">
+            <span>平台任务</span>
+            <small>单选一个渠道模板</small>
+          </div>
+          <div class="delivery-purpose-grid">
+            ${deliveryPurposeDefinitions.map((purpose) => `
+              <button type="button" class="${selectedDeliveryPurposes().includes(purpose.id) ? "active" : ""}" data-delivery-purpose="${purpose.id}">
+                <strong>${escapeHtml(purpose.label)}</strong>
+                <span>${escapeHtml(purpose.summary)}</span>
+              </button>
+            `).join("")}
+          </div>
+          <p class="delivery-summary">将生成：${escapeHtml(selectedDeliverySummary())}</p>
+          <div class="strategy-actions">
+            <button type="button" class="delivery-apply" data-delivery-apply>应用到当前任务</button>
+            <button type="button" class="delivery-apply sku-add-action" data-add-sku>＋ 新增平台任务</button>
+          </div>
+        </section>
+      </div>
+    `;
+    body.querySelector('[data-strategy-field="platform"]').appendChild(createSelect(els.platform.value, platformNames, (value) => {
+      els.platform.value = value;
+      refreshPrompts();
+    }));
+    body.querySelector('[data-strategy-field="category"]').appendChild(createPresetCustomControl({
+      selectValue: els.category.value,
+      options: categoryNames,
+      customValue: els.customCategory.value,
+      customPlaceholder: "例如：针织开衫、防晒衣、瑜伽裤",
+      onSelect: (value) => {
+        els.category.value = value;
+        renderCustomSkuInputs();
+        refreshPrompts();
+      },
+      onCustomInput: (value) => {
+        els.customCategory.value = value;
+        refreshPrompts(false);
+        renderSkuOverview();
+        renderExportTree();
+        saveState();
+      },
+    }));
+    body.querySelector('[data-strategy-field="style"]').appendChild(createPresetCustomControl({
+      selectValue: els.style.value,
+      options: styleNames,
+      customValue: els.customStyle.value,
+      customPlaceholder: "例如：法式复古、新中式、户外机能",
+      onSelect: (value) => {
+        els.style.value = value;
+        renderCustomSkuInputs();
+        refreshPrompts();
+      },
+      onCustomInput: (value) => {
+        els.customStyle.value = value;
+        refreshPrompts(false);
+        renderSkuOverview();
+        renderExportTree();
+        saveState();
+      },
+    }));
+    const sellingField = body.querySelector('[data-strategy-field="selling"]');
+    const chipRow = document.createElement("div");
+    chipRow.className = "quick-chip-row";
+    ["显瘦、垂感", "遮肉、透气", "高腰、显腿长", "不易皱、通勤百搭"].forEach((text) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = text;
+      button.dataset.sellingPreset = text;
+      stopNodeControlEvents(button);
+      button.addEventListener("click", () => {
+        els.sellingPoints.value = text;
+        input.value = text;
+        refreshPrompts();
+      });
+      chipRow.appendChild(button);
+    });
+    const input = document.createElement("input");
+    input.value = els.sellingPoints.value;
+    input.placeholder = "例如：显瘦、垂感、通勤百搭";
+    stopNodeControlEvents(input);
+    input.addEventListener("input", () => {
+      els.sellingPoints.value = input.value;
+      refreshPrompts(false);
+      renderSkuOverview();
+      renderExportTree();
+      saveState();
+    });
+    sellingField.append(chipRow, input);
+    body.querySelectorAll("[data-delivery-purpose]").forEach((button) => {
+      stopNodeControlEvents(button);
+      button.addEventListener("click", () => {
+        selectDeliveryPurpose(button.dataset.deliveryPurpose);
+      });
+    });
+    const applyDelivery = body.querySelector("[data-delivery-apply]");
+    if (applyDelivery) {
+      stopNodeControlEvents(applyDelivery);
+      applyDelivery.addEventListener("click", () => {
+        applyStrategyToTaskColumn();
+      });
+    }
+    const addSkuButton = body.querySelector("[data-add-sku]");
+    if (addSkuButton) {
+      stopNodeControlEvents(addSkuButton);
+      addSkuButton.addEventListener("click", addNewPlatformTask);
+    }
+  }
   if (role === "platform") {
     body.innerHTML = `<p>选择目标平台，决定主图、场景图和详情模块的视觉侧重。</p><label>平台</label>`;
     body.querySelector("label").appendChild(createSelect(els.platform.value, platformNames, (value) => {
@@ -1604,9 +2895,14 @@ function fillNodeBody(nodeId, body) {
     `;
   }
   if (role === "tasks") {
+    const nodeSkuId = node.skuId || DEFAULT_SKU_ID;
+    const skuItems = state.items.filter((item) => (item.skuId || DEFAULT_SKU_ID) === nodeSkuId);
     const list = document.createElement("div");
     list.className = "task-pack-grid";
-    state.items.forEach((item) => {
+    const estimatedColumns = Math.max(1, Math.floor((Number(node.width) || defaultNodes.tasks.width) / 220));
+    const estimatedRows = Math.max(1, Math.ceil(Math.max(1, skuItems.length) / estimatedColumns));
+    list.style.setProperty("--task-row-count", String(estimatedRows));
+    skuItems.forEach((item) => {
       const task = document.createElement("button");
       task.type = "button";
       task.style.fontSize = `${Math.max(12, Math.round(13 * item.scale / 100))}px`;
@@ -1622,7 +2918,8 @@ function fillNodeBody(nodeId, body) {
         </div>
         <div class="task-pack-meta">
           <strong class="task-pack-label">${escapeHtml(item.label)}</strong>
-          <span class="task-pack-state">${escapeHtml(statusLabel(item.status) || item.status)} · v${item.version}</span>
+          <span class="task-pack-state">${escapeHtml(item.deliveryPurposeLabel || "交付任务")} · ${escapeHtml(item.aspectRatio || "1:1")} · ${escapeHtml(statusLabel(item.status) || item.status)} v${item.version}</span>
+          <span class="task-pack-generate" role="button" tabindex="0" data-generate-uid="${item.uid}">${item.status === "generating" ? "生成中…" : latest?.url ? "重新生成" : "生成这张"}</span>
         </div>
       `;
       task.addEventListener("dragstart", (event) => {
@@ -1646,17 +2943,67 @@ function fillNodeBody(nodeId, body) {
       task.addEventListener("dragend", () => {
         task.classList.remove("is-dragging");
       });
+      const genChip = task.querySelector("[data-generate-uid]");
+      if (genChip) {
+        const triggerGen = (event) => {
+          event.stopPropagation();
+          event.preventDefault();
+          state.activeSkuId = nodeSkuId;
+          state.selectedId = item.uid;
+          generateImageForItem(item, { renderBefore: true, renderAfter: true });
+        };
+        genChip.addEventListener("click", triggerGen);
+        genChip.addEventListener("keydown", (event) => {
+          if (event.key === "Enter" || event.key === " ") triggerGen(event);
+        });
+      }
       task.addEventListener("click", (event) => {
         event.stopPropagation();
-        state.selectedNodeId = "tasks";
-        state.selectedNodeIds = ["tasks"];
+        state.activeSkuId = nodeSkuId;
+        state.selectedNodeId = nodeId;
+        state.selectedNodeIds = [nodeId];
         state.selectedId = item.uid;
         render();
       });
       list.appendChild(task);
     });
-    body.innerHTML = `<p>每张图片都是一个可审片、可改提示词、可迭代的任务。</p>`;
+    const ctx = getSkuContext(nodeSkuId);
+    const generatedInCol = skuItems.filter((item) => latestCandidate(item)?.url).length;
+    const purposeLabel = activeDeliveryPurposeDefinitionsForSku(nodeSkuId)[0]?.label || ctx.platform;
+    body.innerHTML = `
+      <div class="task-col-head">
+        <span class="task-col-sku">${escapeHtml(purposeLabel)} · ${escapeHtml(ctx.category)}</span>
+        <span class="task-col-progress">${generatedInCol}/${skuItems.length} 已生成</span>
+        <button type="button" class="task-col-genall" data-generate-column="${nodeSkuId}" ${skuItems.length ? "" : "disabled"}>本列全生成</button>
+      </div>
+      <p class="task-col-hint">共用服装库和模特库，只按当前平台任务生成图片规格。</p>
+    `;
+    const textActionBar = document.createElement("div");
+    textActionBar.className = "task-col-actions";
+    textActionBar.innerHTML = `
+      <button type="button" class="task-col-brief" data-open-copywriting="${nodeSkuId}" ${skuItems.length ? "" : "disabled"}>生成文案</button>
+      <button type="button" class="task-col-brief" data-open-return-risk="${nodeSkuId}" ${skuItems.length ? "" : "disabled"}>风险分析</button>
+    `;
+    body.querySelector(".task-col-head")?.appendChild(textActionBar);
     body.appendChild(list);
+    const colGenBtn = body.querySelector("[data-generate-column]");
+    if (colGenBtn) {
+      stopNodeControlEvents(colGenBtn);
+      colGenBtn.addEventListener("click", () => {
+        state.activeSkuId = nodeSkuId;
+        generateColumnImages(nodeSkuId);
+      });
+    }
+    const copyBtn = body.querySelector("[data-open-copywriting]");
+    if (copyBtn) {
+      stopNodeControlEvents(copyBtn);
+      copyBtn.addEventListener("click", () => openAndGenerateDownstreamNode(nodeSkuId, "copywriting"));
+    }
+    const riskBtn = body.querySelector("[data-open-return-risk]");
+    if (riskBtn) {
+      stopNodeControlEvents(riskBtn);
+      riskBtn.addEventListener("click", () => openAndGenerateDownstreamNode(nodeSkuId, "return_risk"));
+    }
   }
   if (role === "image_asset") {
     normalizeImageAssetNode(node);
@@ -1666,19 +3013,25 @@ function fillNodeBody(nodeId, body) {
     const isVideoBusy = ["submitting", "querying"].includes(node.videoStatus);
     const expanded = state.selectedNodeId === nodeId && !state.selectedId;
     const isFramesMode = node.videoMode === "frames";
-    const modelOptions = isFramesMode
-      ? [
-          ["seedance2.0fast", "Seedance 2.0 Fast · 720p"],
-          ["seedance2.0", "Seedance 2.0 · 720p"],
-          ["3.5pro", "3.5 Pro · 720/1080p"],
-          ["3.0", "3.0 · 720/1080p"],
-        ]
-      : [
-          ["seedance2.0fast", "Seedance 2.0 Fast"],
-          ["seedance2.0", "Seedance 2.0"],
-          ["seedance2.0fast_vip", "Seedance 2.0 Fast VIP"],
-          ["seedance2.0_vip", "Seedance 2.0 VIP"],
-        ];
+    const modelOptions = [
+      ["kling-v1-6", "可灵 1.6"],
+      ["kling-v2-1", "可灵 2.1"],
+      ["kling-v2-5-turbo", "可灵 2.5 Turbo"],
+      ["kling-v2-6", "可灵 2.6"],
+      ...(isFramesMode
+        ? [
+            ["seedance2.0fast", "Seedance 2.0 Fast · 720p"],
+            ["seedance2.0", "Seedance 2.0 · 720p"],
+            ["3.5pro", "3.5 Pro · 720/1080p"],
+            ["3.0", "3.0 · 720/1080p"],
+          ]
+        : [
+            ["seedance2.0fast", "Seedance 2.0 Fast"],
+            ["seedance2.0", "Seedance 2.0"],
+            ["seedance2.0fast_vip", "Seedance 2.0 Fast VIP"],
+            ["seedance2.0_vip", "Seedance 2.0 VIP"],
+          ]),
+    ];
     if (!modelOptions.some(([value]) => value === node.videoModel)) {
       node.videoModel = "seedance2.0fast";
     }
@@ -1701,8 +3054,8 @@ function fillNodeBody(nodeId, body) {
               </label>
               <label class="video-inline-field">模型<select data-video-model>${modelOptions.map(([value, label]) => `<option value="${value}" ${node.videoModel === value ? "selected" : ""}>${label}</option>`).join("")}</select></label>
               <label class="video-inline-field">比例<select data-video-ratio ${isFramesMode ? "disabled" : ""}>${["9:16", "1:1", "16:9"].map((ratio) => `<option value="${ratio}" ${node.videoRatio === ratio ? "selected" : ""}>${ratio}</option>`).join("")}</select></label>
-              <label class="video-inline-field">清晰度<select data-video-resolution ${node.videoMode === "multimodal" ? "disabled" : ""}><option value="720p" ${node.videoResolution === "720p" ? "selected" : ""}>720p</option><option value="1080p" ${node.videoResolution === "1080p" ? "selected" : ""}>1080p</option></select></label>
-              <label class="video-inline-field">时长<select data-video-duration>${["5s", "8s", "10s", "15s"].map((duration) => `<option value="${duration}" ${node.videoDuration === duration ? "selected" : ""}>${duration}</option>`).join("")}</select></label>
+              <label class="video-inline-field">清晰度<select data-video-resolution><option value="720p" ${node.videoResolution === "720p" ? "selected" : ""}>720p</option><option value="1080p" ${node.videoResolution === "1080p" ? "selected" : ""}>1080p</option></select></label>
+              <label class="video-inline-field">时长<select data-video-duration>${["5s", "10s"].map((duration) => `<option value="${duration}" ${node.videoDuration === duration ? "selected" : ""}>${duration}</option>`).join("")}</select></label>
               <button type="button" data-video-generate ${isVideoBusy ? "disabled" : ""}>${isVideoBusy ? "处理中..." : "生成"}</button>
             </div>
             <textarea class="video-compose-prompt" data-video-prompt placeholder="描述你想生成的画面内容">${escapeHtml(node.videoPrompt)}</textarea>
@@ -1754,8 +3107,7 @@ function fillNodeBody(nodeId, body) {
     body.querySelector("[data-video-mode]")?.addEventListener("change", (event) => {
       node.videoMode = event.target.value;
       if (node.videoMode === "multimodal") {
-        node.videoResolution = "720p";
-        if (!["seedance2.0fast", "seedance2.0", "seedance2.0fast_vip", "seedance2.0_vip"].includes(node.videoModel)) {
+        if (!["seedance2.0fast", "seedance2.0", "seedance2.0fast_vip", "seedance2.0_vip", "kling-v1-6", "kling-v2-1", "kling-v2-5-turbo", "kling-v2-6"].includes(node.videoModel)) {
           node.videoModel = "seedance2.0fast";
         }
       }
@@ -1767,7 +3119,6 @@ function fillNodeBody(nodeId, body) {
     });
     body.querySelector("[data-video-model]")?.addEventListener("change", (event) => {
       node.videoModel = event.target.value;
-      if (!["3.0", "3.5pro"].includes(node.videoModel)) node.videoResolution = "720p";
       saveState();
     });
     body.querySelector("[data-video-resolution]")?.addEventListener("change", (event) => {
@@ -1862,6 +3213,560 @@ function fillNodeBody(nodeId, body) {
       saveState();
     });
   }
+  if (role === "copywriting") {
+    renderCopywritingNode(nodeId, body);
+  }
+  if (role === "return_risk") {
+    renderReturnRiskNode(nodeId, body);
+  }
+  if (role === "supplemental_tasks") {
+    renderSupplementalTasksNode(nodeId, body);
+  }
+}
+
+function textNodeList(items, emptyText = "暂无") {
+  const list = Array.isArray(items) && items.length ? items : [emptyText];
+  return list.map((item) => `<li>${escapeHtml(typeof item === "string" ? item : JSON.stringify(item))}</li>`).join("");
+}
+
+function linkedImageStrip(workflow) {
+  const images = (workflow.generatedTasks || []).filter((task) => task.imageUrl).slice(0, 4);
+  if (!images.length) {
+    return `<div class="linked-image-empty">还没有生成图，节点会先按 SKU 策略和任务规划生成内容。</div>`;
+  }
+  return `
+    <div class="linked-image-strip">
+      ${images.map((task) => `
+        <button type="button" data-preview-src="${escapeHtml(task.imageUrl)}" data-preview-caption="${escapeHtml(task.label)}">
+          <img src="${task.imageUrl}" alt="${escapeHtml(task.label)}" />
+          <span>${escapeHtml(task.label)}</span>
+        </button>
+      `).join("")}
+    </div>
+  `;
+}
+
+function textNodeSourcePanel(workflow) {
+  const summary = workflow.taskSummary || {};
+  const missing = (workflow.missingTasks || []).map((task) => `${task.label} ${task.aspectRatio}`).join("、") || "无";
+  const sourceLabel = workflow.sourceNodeTitle || "生图任务列";
+  return `
+    <div class="text-node-source">
+      <div class="text-node-source-head">
+        <strong>读取${escapeHtml(sourceLabel)}</strong>
+        <span>${summary.generated || 0}/${summary.total || 0} 已生成 · ${summary.approved || 0} 已通过</span>
+      </div>
+      ${linkedImageStrip(workflow)}
+      <p>缺失：${escapeHtml(missing)}</p>
+    </div>
+  `;
+}
+
+function renderLinkedCopywritingNode(nodeId, body) {
+  const node = state.nodes[nodeId];
+  const workflow = buildTextGenerationContextForNode(nodeId);
+  const ctx = workflow.sku;
+  const data = node.copyData;
+  const statusText = node.copyStatus === "loading"
+    ? "正在读取上游图片任务并生成文案..."
+    : node.copyError
+      ? `生成失败：${escapeHtml(node.copyError)}`
+      : data
+        ? `已基于 ${workflow.taskSummary.generated}/${workflow.taskSummary.total} 张任务图生成`
+        : "基于当前平台任务列生成标题、详情卖点、种草短文和图片说明。";
+  const resultHtml = data
+    ? `
+      <div class="copy-result">
+        <div class="copy-block">
+          <h5>商品标题</h5>
+          <ul>${textNodeList(data.titles)}</ul>
+        </div>
+        <div class="copy-block">
+          <h5>详情页卖点</h5>
+          <ul>${textNodeList(data.detail)}</ul>
+        </div>
+        ${(data.coverHooks || []).length ? `
+          <div class="copy-block">
+            <h5>封面/短视频钩子</h5>
+            <ul>${textNodeList(data.coverHooks)}</ul>
+          </div>` : ""}
+        ${(data.imageCaptions || []).length ? `
+          <div class="copy-block">
+            <h5>图片说明</h5>
+            <ul>${(data.imageCaptions || []).map((entry) => `<li><strong>${escapeHtml(entry.task || "图片")}</strong>：${escapeHtml(entry.caption || "")}</li>`).join("")}</ul>
+          </div>` : ""}
+        <div class="copy-block">
+          <h5>种草短文</h5>
+          <p>${escapeHtml(data.seeding || "暂无")}</p>
+        </div>
+        ${(data.opsNotes || []).length ? `
+          <div class="copy-block">
+            <h5>运营提示</h5>
+            <ul>${textNodeList(data.opsNotes)}</ul>
+          </div>` : ""}
+      </div>`
+    : "";
+  body.innerHTML = `
+    <div class="copywriting-node workflow-text-node">
+      <div class="copy-context">
+        <span>${escapeHtml(ctx.platform)}</span>
+        <span>${escapeHtml(ctx.category)}</span>
+        <span>${escapeHtml(ctx.style)}</span>
+        <span class="copy-context-selling">${escapeHtml(ctx.sellingPoints)}</span>
+      </div>
+      ${textNodeSourcePanel(workflow)}
+      <p class="copy-status ${node.copyError ? "error" : ""}">${statusText}</p>
+      <button type="button" class="copy-generate" data-copy-generate ${node.copyStatus === "loading" ? "disabled" : ""}>
+        ${node.copyStatus === "loading" ? "生成中..." : data ? "重新生成文案" : "生成文案"}
+      </button>
+      ${resultHtml}
+    </div>
+  `;
+  const button = body.querySelector("[data-copy-generate]");
+  if (button) {
+    stopNodeControlEvents(button);
+    button.addEventListener("click", () => generateCopyForNode(nodeId));
+  }
+}
+
+function renderLinkedReturnRiskNode(nodeId, body) {
+  const node = state.nodes[nodeId];
+  const workflow = buildTextGenerationContextForNode(nodeId);
+  const ctx = workflow.sku;
+  const data = node.riskData;
+  const normalizedLevel = String(data?.level || "中").includes("高") ? "high" : String(data?.level || "中").includes("低") ? "low" : "mid";
+  const statusText = node.riskStatus === "loading"
+    ? "正在结合任务图、比例和质检状态分析退货风险..."
+    : node.riskError
+      ? `分析失败：${escapeHtml(node.riskError)}`
+      : data
+        ? ""
+        : "基于当前图片包判断退货风险，并给出补图、文案和后续提示词约束。";
+  const resultHtml = data
+    ? `
+      <div class="risk-result">
+        <div class="risk-head">
+          <span class="risk-level ${normalizedLevel}">退货风险 · ${escapeHtml(data.level || "中")}</span>
+          <p>${escapeHtml(data.summary || "")}</p>
+        </div>
+        <ul class="risk-list">
+          ${(data.risks || []).map((risk) => `
+            <li>
+              <strong>${escapeHtml(risk.point || "")}</strong>
+              <span class="risk-reason">${escapeHtml(risk.reason || "")}</span>
+              <span class="risk-action">→ ${escapeHtml(risk.action || "")}</span>
+              ${risk.relatedTask ? `<span class="risk-related">关联：${escapeHtml(risk.relatedTask)}</span>` : ""}
+            </li>`).join("") || "<li>暂无风险项</li>"}
+        </ul>
+        ${(data.missingVisuals || []).length ? `
+          <div class="copy-block">
+            <h5>建议补图</h5>
+            <ul>${textNodeList(data.missingVisuals)}</ul>
+          </div>` : ""}
+        ${(data.promptGuards || []).length ? `
+          <div class="copy-block">
+            <h5>后续提示词约束</h5>
+            <ul>${textNodeList(data.promptGuards)}</ul>
+          </div>` : ""}
+        ${data.note ? `<p class="risk-note">${escapeHtml(data.note)}</p>` : ""}
+      </div>`
+    : "";
+  body.innerHTML = `
+    <div class="return-risk-node workflow-text-node">
+      <div class="copy-context">
+        <span>${escapeHtml(ctx.platform)}</span>
+        <span>${escapeHtml(ctx.category)}</span>
+        <span>${escapeHtml(ctx.style)}</span>
+        <span class="copy-context-selling">${escapeHtml(ctx.sellingPoints)}</span>
+      </div>
+      ${textNodeSourcePanel(workflow)}
+      ${statusText ? `<p class="copy-status ${node.riskError ? "error" : ""}">${statusText}</p>` : ""}
+      <button type="button" class="copy-generate" data-risk-generate ${node.riskStatus === "loading" ? "disabled" : ""}>
+        ${node.riskStatus === "loading" ? "分析中..." : data ? "重新分析风险" : "分析退货风险"}
+      </button>
+      <button type="button" class="copy-generate secondary" data-open-supplemental ${!data ? "disabled" : ""}>
+        生成补图任务
+      </button>
+      ${resultHtml}
+    </div>
+  `;
+  const button = body.querySelector("[data-risk-generate]");
+  if (button) {
+    stopNodeControlEvents(button);
+    button.addEventListener("click", () => generateReturnRiskForNode(nodeId));
+  }
+  const supplementalButton = body.querySelector("[data-open-supplemental]");
+  if (supplementalButton) {
+    stopNodeControlEvents(supplementalButton);
+    supplementalButton.addEventListener("click", () => openSupplementalTasksFromRisk(nodeId));
+  }
+}
+
+function supplementalItemsForNode(nodeId) {
+  const riskNodeId = resolveSupplementalRiskSourceForNode(nodeId);
+  if (!riskNodeId) return [];
+  return state.items.filter((item) => item.sourceRiskNodeId === riskNodeId);
+}
+
+function renderSupplementalTasksNode(nodeId, body) {
+  const node = normalizeSupplementalTasksNode(state.nodes[nodeId]);
+  const riskNodeId = resolveSupplementalRiskSourceForNode(nodeId);
+  if (riskNodeId) node.sourceRiskNodeId = riskNodeId;
+  const riskNode = riskNodeId ? state.nodes[riskNodeId] : null;
+  const source = riskNodeId ? resolveWorkflowSourceForNode(riskNodeId) : { skuId: node.skuId || DEFAULT_SKU_ID };
+  const skuId = source.skuId || node.skuId || DEFAULT_SKU_ID;
+  node.skuId = skuId;
+  const ctx = getSkuContext(skuId);
+  const items = supplementalItemsForNode(nodeId);
+  const generatedCount = items.filter((item) => latestCandidate(item)?.url).length;
+  const selected = items.find((item) => item.uid === state.selectedId) || items[0] || null;
+  const riskReady = Boolean(riskNode?.riskData);
+  const cards = items.length
+    ? items.map((item) => {
+      const latest = latestCandidate(item);
+      return `
+        <button type="button" class="task-pack-card supplemental-card ${latest?.url ? "is-ready" : "is-empty"} ${state.selectedId === item.uid ? "selected" : ""}" data-supplement-item="${escapeHtml(item.uid)}">
+          <div class="task-pack-thumb">
+            ${latest?.url
+              ? `<img src="${latest.url}" alt="${escapeHtml(item.label)}候选图" />`
+              : `<span class="task-pack-placeholder">${escapeHtml(item.riskPoint || item.purpose || "等待生成补图")}</span>`}
+          </div>
+          <div class="task-pack-meta">
+            <strong class="task-pack-label">${escapeHtml(item.label)}</strong>
+            <span class="task-pack-state">${escapeHtml(item.aspectRatio || "1:1")} · ${escapeHtml(statusLabel(item.status) || item.status)} v${item.version}</span>
+            <span class="task-pack-generate" role="button" tabindex="0" data-generate-supplement="${escapeHtml(item.uid)}">${item.status === "generating" ? "生成中…" : latest?.url ? "重新生成" : "生成这张"}</span>
+          </div>
+        </button>
+      `;
+    }).join("")
+    : `<div class="supplement-empty">${riskReady ? "点击“刷新建议”生成补图任务。" : "先在上游退货风险节点完成风险分析。"}</div>`;
+  const editor = selected
+    ? `
+      <div class="supplement-editor">
+        <label>
+          <span>图片比例</span>
+          <select data-supplement-aspect>
+            ${supportedImageAspectRatios().map((ratio) => `<option value="${ratio}" ${selected.aspectRatio === ratio ? "selected" : ""}>${ratio}</option>`).join("")}
+          </select>
+        </label>
+        <label>
+          <span>用途说明</span>
+          <textarea data-supplement-purpose>${escapeHtml(selected.purpose || "")}</textarea>
+        </label>
+        <label class="supplement-prompt-field">
+          <span>提示词</span>
+          <textarea data-supplement-prompt>${escapeHtml(selected.prompt || "")}</textarea>
+        </label>
+      </div>
+    `
+    : "";
+  body.innerHTML = `
+    <div class="supplement-node">
+      <div class="task-col-head">
+        <span class="task-col-sku">${escapeHtml(ctx.platform)} · ${escapeHtml(ctx.category)} · 风险补图</span>
+        <span class="task-col-progress">${generatedCount}/${items.length || 0} 已生成</span>
+        <button type="button" class="task-col-genall" data-generate-supplement-column ${items.length ? "" : "disabled"}>本列全生成</button>
+      </div>
+      <p class="task-col-hint">读取上游退货风险建议，补齐尺码、面料和侧背面等会影响购买预期的信息。</p>
+      <div class="supplement-actions">
+        <button type="button" class="task-col-brief" data-refresh-supplement ${riskReady ? "" : "disabled"}>刷新建议</button>
+        <span>${riskNode?.riskData ? `风险等级：${escapeHtml(riskNode.riskData.level || "中")}` : "等待风险分析"}</span>
+      </div>
+      <div class="task-pack-grid supplemental-grid">${cards}</div>
+      ${editor}
+    </div>
+  `;
+  const refreshButton = body.querySelector("[data-refresh-supplement]");
+  if (refreshButton) {
+    stopNodeControlEvents(refreshButton);
+    refreshButton.addEventListener("click", () => {
+      if (riskNodeId) upsertSupplementalItemsForRiskNode(riskNodeId);
+      render();
+    });
+  }
+  const generateColumnButton = body.querySelector("[data-generate-supplement-column]");
+  if (generateColumnButton) {
+    stopNodeControlEvents(generateColumnButton);
+    generateColumnButton.addEventListener("click", () => generateSupplementalImagesForNode(nodeId));
+  }
+  body.querySelectorAll("[data-supplement-item]").forEach((card) => {
+    stopNodeControlEvents(card);
+    card.addEventListener("click", (event) => {
+      event.stopPropagation();
+      state.selectedNodeId = nodeId;
+      state.selectedNodeIds = [nodeId];
+      state.selectedId = card.dataset.supplementItem;
+      state.activeSkuId = skuId;
+      render();
+    });
+  });
+  body.querySelectorAll("[data-generate-supplement]").forEach((button) => {
+    stopNodeControlEvents(button);
+    const trigger = (event) => {
+      event.stopPropagation();
+      event.preventDefault();
+      const item = state.items.find((candidate) => candidate.uid === button.dataset.generateSupplement);
+      if (!item) return;
+      state.selectedNodeId = nodeId;
+      state.selectedNodeIds = [nodeId];
+      state.selectedId = item.uid;
+      state.activeSkuId = item.skuId || skuId;
+      generateImageForItem(item, { renderBefore: true, renderAfter: true });
+    };
+    button.addEventListener("click", trigger);
+    button.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") trigger(event);
+    });
+  });
+  const aspect = body.querySelector("[data-supplement-aspect]");
+  if (aspect && selected) {
+    stopNodeControlEvents(aspect);
+    aspect.addEventListener("change", () => {
+      state.selectedId = selected.uid;
+      updateSelectedItemAspectRatio(aspect.value);
+    });
+  }
+  const purpose = body.querySelector("[data-supplement-purpose]");
+  if (purpose && selected) {
+    stopNodeControlEvents(purpose);
+    purpose.addEventListener("input", () => {
+      selected.purpose = purpose.value;
+      saveState();
+      renderInspector();
+      renderExportTree();
+    });
+  }
+  const prompt = body.querySelector("[data-supplement-prompt]");
+  if (prompt && selected) {
+    stopNodeControlEvents(prompt);
+    prompt.addEventListener("input", () => {
+      selected.prompt = prompt.value;
+      selected.promptEdited = true;
+      if (els.promptText && state.selectedId === selected.uid) els.promptText.value = selected.prompt;
+      saveState();
+    });
+  }
+}
+
+function renderCopywritingNode(nodeId, body) {
+  renderLinkedCopywritingNode(nodeId, body);
+  return;
+  const node = state.nodes[nodeId];
+  const skuId = node.skuId || state.activeSkuId || DEFAULT_SKU_ID;
+  const ctx = getSkuContext(skuId);
+  const data = node.copyData;
+  const statusText = node.copyStatus === "loading"
+    ? "正在生成文案…"
+    : node.copyError
+      ? `生成失败：${escapeHtml(node.copyError)}`
+      : data
+        ? `已基于卖点「${escapeHtml(data.sellingPoints || ctx.sellingPoints)}」生成`
+        : "点击下方按钮，基于当前 SKU 卖点生成标题、详情卖点和种草文。";
+  const resultHtml = data
+    ? `
+      <div class="copy-result">
+        <div class="copy-block">
+          <h5>商品标题</h5>
+          <ul>${(data.titles || []).map((t) => `<li>${escapeHtml(t)}</li>`).join("") || "<li>—</li>"}</ul>
+        </div>
+        <div class="copy-block">
+          <h5>详情页卖点</h5>
+          <ul>${(data.detail || []).map((t) => `<li>${escapeHtml(t)}</li>`).join("") || "<li>—</li>"}</ul>
+        </div>
+        <div class="copy-block">
+          <h5>种草短文</h5>
+          <p>${escapeHtml(data.seeding || "—")}</p>
+        </div>
+      </div>`
+    : "";
+  body.innerHTML = `
+    <div class="copywriting-node">
+      <div class="copy-context">
+        <span>${escapeHtml(ctx.platform)}</span>
+        <span>${escapeHtml(ctx.category)}</span>
+        <span>${escapeHtml(ctx.style)}</span>
+        <span class="copy-context-selling">${escapeHtml(ctx.sellingPoints)}</span>
+      </div>
+      <p class="copy-status ${node.copyError ? "error" : ""}">${statusText}</p>
+      <button type="button" class="copy-generate" data-copy-generate ${node.copyStatus === "loading" ? "disabled" : ""}>
+        ${node.copyStatus === "loading" ? "生成中…" : data ? "重新生成" : "生成文案"}
+      </button>
+      ${resultHtml}
+    </div>
+  `;
+  const button = body.querySelector("[data-copy-generate]");
+  if (button) {
+    stopNodeControlEvents(button);
+    button.addEventListener("click", () => generateCopyForNode(nodeId));
+  }
+}
+
+function renderReturnRiskNode(nodeId, body) {
+  renderLinkedReturnRiskNode(nodeId, body);
+  return;
+  const node = state.nodes[nodeId];
+  const skuId = node.skuId || state.activeSkuId || DEFAULT_SKU_ID;
+  const ctx = getSkuContext(skuId);
+  const data = node.riskData;
+  const statusText = node.riskStatus === "loading"
+    ? "正在分析退货风险…"
+    : node.riskError
+      ? `分析失败：${escapeHtml(node.riskError)}`
+      : data
+        ? ""
+        : "基于款式特征预判退货风险，并给出降退货的具体动作。";
+  const levelClass = data?.level === "高" ? "high" : data?.level === "中" ? "mid" : "low";
+  const resultHtml = data
+    ? `
+      <div class="risk-result">
+        <div class="risk-head">
+          <span class="risk-level ${levelClass}">退货风险 · ${escapeHtml(data.level || "中")}</span>
+          <p>${escapeHtml(data.summary || "")}</p>
+        </div>
+        <ul class="risk-list">
+          ${(data.risks || []).map((r) => `
+            <li>
+              <strong>${escapeHtml(r.point || "")}</strong>
+              <span class="risk-reason">${escapeHtml(r.reason || "")}</span>
+              <span class="risk-action">→ ${escapeHtml(r.action || "")}</span>
+            </li>`).join("") || "<li>—</li>"}
+        </ul>
+        ${data.note ? `<p class="risk-note">${escapeHtml(data.note)}</p>` : ""}
+      </div>`
+    : "";
+  body.innerHTML = `
+    <div class="return-risk-node">
+      <div class="copy-context">
+        <span>${escapeHtml(ctx.category)}</span>
+        <span>${escapeHtml(ctx.style)}</span>
+        <span class="copy-context-selling">${escapeHtml(ctx.sellingPoints)}</span>
+      </div>
+      ${statusText ? `<p class="copy-status ${node.riskError ? "error" : ""}">${statusText}</p>` : ""}
+      <button type="button" class="copy-generate" data-risk-generate ${node.riskStatus === "loading" ? "disabled" : ""}>
+        ${node.riskStatus === "loading" ? "分析中…" : data ? "重新分析" : "分析退货风险"}
+      </button>
+      ${resultHtml}
+    </div>
+  `;
+  const button = body.querySelector("[data-risk-generate]");
+  if (button) {
+    stopNodeControlEvents(button);
+    button.addEventListener("click", () => generateReturnRiskForNode(nodeId));
+  }
+}
+
+async function generateCopyForNode(nodeId) {
+  const node = state.nodes[nodeId];
+  if (!node || node.copyStatus === "loading") return;
+  const workflow = buildTextGenerationContextForNode(nodeId);
+  const skuId = workflow.skuId || DEFAULT_SKU_ID;
+  node.skuId = skuId;
+  node.copyStatus = "loading";
+  node.copyError = "";
+  render();
+  try {
+    const data = await requestTextGeneration("copy", workflow);
+    node.copyData = {
+      ...data,
+      skuId,
+      sellingPoints: workflow.sku.sellingPoints,
+      taskSummary: workflow.taskSummary,
+      generatedTasks: workflow.generatedTasks,
+    };
+    node.copyStatus = "done";
+  } catch (error) {
+    node.copyStatus = "error";
+    node.copyError = error?.message || "生成失败";
+  }
+  saveState();
+  render();
+}
+
+async function generateReturnRiskForNode(nodeId) {
+  const node = state.nodes[nodeId];
+  if (!node || node.riskStatus === "loading") return;
+  const workflow = buildTextGenerationContextForNode(nodeId);
+  const skuId = workflow.skuId || DEFAULT_SKU_ID;
+  node.skuId = skuId;
+  node.riskStatus = "loading";
+  node.riskError = "";
+  render();
+  try {
+    const data = await requestTextGeneration("return_risk", workflow);
+    node.riskData = {
+      ...data,
+      skuId,
+      taskSummary: workflow.taskSummary,
+      generatedTasks: workflow.generatedTasks,
+      missingTasks: workflow.missingTasks,
+    };
+    node.riskStatus = "done";
+  } catch (error) {
+    node.riskStatus = "error";
+    node.riskError = error?.message || "分析失败";
+  }
+  saveState();
+  render();
+}
+
+async function requestTextGeneration(mode, workflow) {
+  const ctx = workflow?.sku || workflow || {};
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort(), IMAGE_REQUEST_TIMEOUT_MS);
+  let response;
+  try {
+    response = await fetch("/api/generate-copy", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mode, sku: ctx, workflow }),
+      signal: controller.signal,
+    });
+  } catch (error) {
+    if (error?.name === "AbortError") {
+      throw new Error("文本接口超时，请检查中转站额度或接口状态后重试。");
+    }
+    throw error;
+  } finally {
+    window.clearTimeout(timeoutId);
+  }
+
+  if (response.status === 404 || response.status === 405 || response.status === 501) {
+    return makeMockTextResult(mode, ctx);
+  }
+  const contentType = response.headers.get("content-type") || "";
+  if (!contentType.includes("application/json")) {
+    return makeMockTextResult(mode, ctx);
+  }
+  const payload = await response.json();
+  if (!response.ok || !payload.data) {
+    throw new Error(payload.error || "接口未返回可用内容");
+  }
+  return payload.data;
+}
+
+function makeMockTextResult(mode, ctx) {
+  const selling = (ctx.sellingPoints || "显瘦、垂感").split(/[、,，]/).filter(Boolean);
+  if (mode === "return_risk") {
+    return {
+      level: "中",
+      summary: `${ctx.category}的退货主要来自尺码和上身预期差异（示例数据，未连接本地 API 代理）。`,
+      risks: [
+        { point: "尺码偏差", reason: "买家按平时尺码下单，实际版型偏紧或偏长", action: "详情页加真人尺码对照表，标注模特身高体重" },
+        { point: "色差", reason: "屏幕显示与实物有差", action: "商品图统一光线，备注「实物以自然光为准」" },
+        { point: "版型预期不符", reason: `${ctx.style}风格买家对廓形预期高`, action: "模特图增加侧面/背面，展示真实垂感与版型" },
+      ],
+      note: "示例提示：连接本地 API 代理后由模型按真实款式生成。",
+    };
+  }
+  return {
+    titles: [
+      `${ctx.style}${ctx.category} ${selling[0] || "显瘦"}显气质`,
+      `${selling[0] || "通勤"}必备 ${ctx.category} 上身高级`,
+      `${ctx.platform}爆款 ${ctx.category} ${selling[1] || "垂感"}不挑人`,
+    ],
+    detail: selling.map((s) => `主打${s}，上身效果自然不挑身材`).concat([`适合${ctx.style}场景，日常通勤都能穿`]),
+    seeding: `最近入手的这件${ctx.category}真的绝，${selling.join("、") || "显瘦垂感"}全都占了，上身效果比想象中还好。（示例文案，连接本地 API 代理后由模型生成。）`,
+  };
 }
 
 function renderNodes() {
@@ -1878,6 +3783,13 @@ function getNodeRenderedHeight(nodeId) {
   const node = state.nodes[nodeId];
   const scale = (node?.scale || 100) / 100;
   return (element?.offsetHeight || 136) * scale;
+}
+
+function getNodeRenderedWidth(nodeId) {
+  const element = els.nodeLayer.querySelector(`[data-node-id="${nodeId}"]`);
+  const node = state.nodes[nodeId];
+  const scale = (node?.scale || 100) / 100;
+  return (element?.offsetWidth || Number(node?.width) || 220) * scale;
 }
 
 function getConnectionPoint(nodeId, side) {
@@ -1938,6 +3850,14 @@ function clearTempConnection() {
 function addExtraConnection(from, to) {
   if (!from || !to || from === to || !state.nodes[from] || !state.nodes[to]) return false;
   if (!canUseNodeSide(from, "right") || !canUseNodeSide(to, "left")) return false;
+  const exists = activeConnections().some(([currentFrom, currentTo]) => currentFrom === from && currentTo === to);
+  if (exists) return false;
+  state.extraConnections.push([from, to, "secondary"]);
+  return true;
+}
+
+function ensureWorkflowConnection(from, to) {
+  if (!from || !to || from === to || !state.nodes[from] || !state.nodes[to]) return false;
   const exists = activeConnections().some(([currentFrom, currentTo]) => currentFrom === from && currentTo === to);
   if (exists) return false;
   state.extraConnections.push([from, to, "secondary"]);
@@ -2032,7 +3952,82 @@ function setupConnectorPlus(plus, nodeId, side) {
 }
 
 function isNodeControlTarget(target) {
-  return Boolean(target.closest("button, input, select, textarea, label, .mini-task, .task-pack-card, .video-compose-popover, .connector-plus"));
+  if (target.closest(".canvas-library-preview")) return false;
+  return Boolean(target.closest("button, input, select, textarea, label, .mini-task, .task-pack-card, .video-compose-popover, .connector-plus, .node-resize-handle"));
+}
+
+function nodeResizeBounds(role) {
+  if (role === "tasks") return { minWidth: 420, maxWidth: 980, minHeight: 300, maxHeight: 860 };
+  if (role === "sku_strategy") return { minWidth: 480, maxWidth: 860, minHeight: 360, maxHeight: 760 };
+  if (role === "image_asset" || role === "video_result") return { minWidth: 420, maxWidth: 980, minHeight: 260, maxHeight: 820 };
+  return { minWidth: 240, maxWidth: 760, minHeight: 140, maxHeight: 680 };
+}
+
+function setupNodeResize(handle, wrapper, nodeId) {
+  let resizing = false;
+  let startX = 0;
+  let startY = 0;
+  let startWidth = 0;
+  let startHeight = 0;
+  let activePointerId = null;
+
+  const stopResize = () => {
+    if (!resizing) return;
+    resizing = false;
+    activePointerId = null;
+    wrapper.classList.remove("resizing");
+    window.removeEventListener("pointermove", resizeMove);
+    window.removeEventListener("pointerup", stopResize);
+    window.removeEventListener("pointercancel", stopResize);
+    saveState();
+    drawConnections();
+  };
+
+  const resizeMove = (event) => {
+    if (!resizing) return;
+    if (activePointerId !== null && event.pointerId !== activePointerId) return;
+    event.preventDefault();
+    const node = state.nodes[nodeId];
+    if (!node) return;
+    const role = node.role || nodeId;
+    const bounds = nodeResizeBounds(role);
+    const scale = (node.scale || 100) / 100;
+    const dx = (event.clientX - startX) / state.zoom / scale;
+    const dy = (event.clientY - startY) / state.zoom / scale;
+    const nextWidth = Math.min(bounds.maxWidth, Math.max(bounds.minWidth, startWidth + dx));
+    const nextHeight = Math.min(bounds.maxHeight, Math.max(bounds.minHeight, startHeight + dy));
+    node.width = Math.round(nextWidth);
+    node.height = Math.round(nextHeight);
+    wrapper.style.width = `${node.width}px`;
+    wrapper.style.height = `${node.height}px`;
+    wrapper.style.setProperty("--node-width", `${node.width}px`);
+    wrapper.style.setProperty("--node-height", `${node.height}px`);
+    applyTaskNodeLayoutVars(wrapper, nodeId, node);
+    drawConnections();
+  };
+
+  handle.addEventListener("pointerdown", (event) => {
+    const node = state.nodes[nodeId];
+    if (!node || event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    resizing = true;
+    activePointerId = event.pointerId;
+    startX = event.clientX;
+    startY = event.clientY;
+    startWidth = Number(node.width) || wrapper.offsetWidth;
+    startHeight = Number(node.height) || wrapper.offsetHeight;
+    wrapper.classList.add("resizing");
+    setSelectedNode(nodeId);
+    window.addEventListener("pointermove", resizeMove, { passive: false });
+    window.addEventListener("pointerup", stopResize);
+    window.addEventListener("pointercancel", stopResize);
+  });
+
+  handle.addEventListener("click", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+  });
 }
 
 function setupNodeDrag(wrapper) {
@@ -2043,45 +4038,53 @@ function setupNodeDrag(wrapper) {
   let originY = 0;
   let groupOrigins = [];
   let hasMoved = false;
+  let activePointerId = null;
   const nodeId = wrapper.dataset.nodeId;
 
-  wrapper.addEventListener("pointerdown", (event) => {
-    if (event.button !== 0 || isNodeControlTarget(event.target)) return;
-    event.stopPropagation();
-    if (!state.selectedNodeIds.includes(nodeId)) {
-      setSelectedNode(nodeId);
-      els.nodeLayer.querySelectorAll(".workflow-node").forEach((element) => element.classList.remove("selected", "multi-selected"));
-      wrapper.classList.add("selected");
-      renderInspector();
-    }
-    dragging = true;
-    hasMoved = false;
-    startX = event.clientX;
-    startY = event.clientY;
-    originX = state.nodes[nodeId].x;
-    originY = state.nodes[nodeId].y;
-    groupOrigins = state.selectedNodeIds
-      .filter((id) => state.nodes[id])
-      .map((id) => ({ id, x: state.nodes[id].x, y: state.nodes[id].y }));
-    wrapper.setPointerCapture(event.pointerId);
-  });
-
-  wrapper.addEventListener("pointermove", (event) => {
+  const stopDragging = () => {
     if (!dragging) return;
-    const dx = (event.clientX - startX) / state.zoom;
+    const moved = hasMoved;
+    dragging = false;
+    activePointerId = null;
+    window.removeEventListener("pointermove", moveDragging);
+    window.removeEventListener("pointerup", stopDragging);
+    window.removeEventListener("pointercancel", stopDragging);
+    if (moved) {
+      saveState();
+      window.setTimeout(() => {
+        delete wrapper.dataset.wasDragged;
+      }, 0);
+    }
+  };
+
+  const moveDragging = (event) => {
+    if (!dragging) return;
+    if (activePointerId !== null && event.pointerId !== activePointerId) return;
+    event.preventDefault();
+    let dx = (event.clientX - startX) / state.zoom;
     let dy = (event.clientY - startY) / state.zoom;
     if (!hasMoved && Math.hypot(event.clientX - startX, event.clientY - startY) > 3) {
       hasMoved = true;
       wrapper.dataset.wasDragged = "true";
     }
+    const activeWidth = getNodeRenderedWidth(nodeId);
     const activeHeight = getNodeRenderedHeight(nodeId);
-    const activeCenter = originY + dy + activeHeight / 2;
-    const snapTarget = Object.keys(state.nodes)
-      .filter((id) => !groupOrigins.some((origin) => origin.id === id))
+    const activeCenterX = originX + dx + activeWidth / 2;
+    const activeCenterY = originY + dy + activeHeight / 2;
+    const excludedIds = new Set(groupOrigins.map((origin) => origin.id));
+    const snapXTarget = Object.keys(state.nodes)
+      .filter((id) => !excludedIds.has(id))
+      .map((id) => state.nodes[id].x + getNodeRenderedWidth(id) / 2)
+      .find((centerX) => Math.abs(centerX - activeCenterX) <= 14);
+    if (snapXTarget !== undefined) {
+      dx += snapXTarget - activeCenterX;
+    }
+    const snapYTarget = Object.keys(state.nodes)
+      .filter((id) => !excludedIds.has(id))
       .map((id) => state.nodes[id].y + getNodeRenderedHeight(id) / 2)
-      .find((centerY) => Math.abs(centerY - activeCenter) <= 14);
-    if (snapTarget !== undefined) {
-      dy += snapTarget - activeCenter;
+      .find((centerY) => Math.abs(centerY - activeCenterY) <= 14);
+    if (snapYTarget !== undefined) {
+      dy += snapYTarget - activeCenterY;
     }
     if (groupOrigins.length > 1) {
       groupOrigins.forEach(({ id, x, y }) => {
@@ -2100,12 +4103,34 @@ function setupNodeDrag(wrapper) {
       wrapper.style.top = `${state.nodes[nodeId].y}px`;
     }
     drawConnections();
+  };
+
+  wrapper.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0 || isNodeControlTarget(event.target)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (!state.selectedNodeIds.includes(nodeId)) {
+      setSelectedNode(nodeId);
+      els.nodeLayer.querySelectorAll(".workflow-node").forEach((element) => element.classList.remove("selected", "multi-selected"));
+      wrapper.classList.add("selected");
+      renderInspector();
+    }
+    dragging = true;
+    hasMoved = false;
+    startX = event.clientX;
+    startY = event.clientY;
+    originX = state.nodes[nodeId].x;
+    originY = state.nodes[nodeId].y;
+    activePointerId = event.pointerId;
+    groupOrigins = state.selectedNodeIds
+      .filter((id) => state.nodes[id])
+      .map((id) => ({ id, x: state.nodes[id].x, y: state.nodes[id].y }));
+    window.addEventListener("pointermove", moveDragging, { passive: false });
+    window.addEventListener("pointerup", stopDragging);
+    window.addEventListener("pointercancel", stopDragging);
   });
 
-  wrapper.addEventListener("pointerup", () => {
-    dragging = false;
-    if (hasMoved) saveState();
-  });
+  window.addEventListener("blur", stopDragging);
 }
 
 function renderTaskButtons() {
@@ -2155,7 +4180,7 @@ function escapeHtml(value) {
 }
 
 function makeMockCandidateImage(item) {
-  const ctx = getSkuContext();
+  const ctx = getSkuContext(item?.skuId || DEFAULT_SKU_ID);
   const title = `${ctx.platform} / ${item.label}`;
   const subtitle = `${ctx.category} · ${ctx.style} · v${item.version}`;
   const svg = `
@@ -2182,22 +4207,62 @@ function makeMockCandidateImage(item) {
 }
 
 async function requestCandidateImage(item) {
-  const response = await fetch("/api/generate-image", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      prompt: item.prompt,
-      task: {
-        uid: item.uid,
-        label: item.label,
-        type: item.type,
-        version: item.version,
-      },
-      sku: getSkuContext(),
-      referenceImage: getReferenceImage("garment"),
-      referenceImages: referenceAssetPayload(),
-    }),
-  });
+  const skuId = item.skuId || DEFAULT_SKU_ID;
+  const requestBody = {
+    prompt: item.prompt,
+    task: {
+      uid: item.uid,
+      label: item.label,
+      type: item.type,
+      aspectRatio: item.aspectRatio || "1:1",
+      deliveryPurpose: item.deliveryPurposeLabel || "",
+      version: item.version,
+      role: item.role || "",
+      sourceRiskNodeId: item.sourceRiskNodeId || "",
+      sourceTaskNodeId: item.sourceTaskNodeId || "",
+      supplementKind: item.supplementKind || "",
+      riskPoint: item.riskPoint || "",
+      riskAction: item.riskAction || "",
+    },
+    sku: getSkuContext(skuId),
+    referenceImage: getReferenceImageForSku(skuId, "garment"),
+    referenceImages: referenceAssetPayloadForSku(skuId),
+  };
+
+  try {
+    return await postGenerateImageRequest(item, requestBody);
+  } catch (error) {
+    const recovered = await recoverGeneratedImageFromDisk(item).catch(() => null);
+    if (recovered?.url) {
+      return {
+        ...recovered,
+        source: recovered.source || "recovered",
+        note: `接口返回等待异常，但已从本地输出目录恢复结果：${recovered.filePath || recovered.currentFilePath || "outputs/current"}`,
+      };
+    }
+    throw error;
+  }
+}
+
+async function postGenerateImageRequest(item, requestBody) {
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort(), IMAGE_REQUEST_TIMEOUT_MS);
+  let response;
+  try {
+    response = await fetch("/api/generate-image", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(requestBody),
+      signal: controller.signal,
+    });
+  } catch (error) {
+    if (error?.name === "AbortError") {
+      throw new Error("生图接口超过 4 分钟没有返回。已停止等待，可检查中转站额度/接口状态后重试。");
+    }
+    throw error;
+  } finally {
+    window.clearTimeout(timeoutId);
+  }
 
   if (response.status === 404 || response.status === 405 || response.status === 501) {
     return {
@@ -2221,6 +4286,73 @@ async function requestCandidateImage(item) {
     throw new Error(payload.error || "API 未返回可用图片");
   }
   return payload;
+}
+
+async function recoverGeneratedImageFromDisk(item) {
+  const ctx = getSkuContext(item?.skuId || DEFAULT_SKU_ID);
+  const params = new URLSearchParams({
+    taskUid: item.uid,
+    platformKey: ctx.platformKey,
+    categoryKey: ctx.categoryKey,
+  });
+  const response = await fetch(`/api/generated-image?${params.toString()}`);
+  if (!response.ok) return null;
+  const payload = await response.json();
+  if (!payload?.url) return null;
+  const recoveredTask = payload.task && typeof payload.task === "object" ? payload.task : {};
+  if (recoveredTask.uid && recoveredTask.uid !== item.uid) return null;
+  if (recoveredTask.version && Number(recoveredTask.version) !== Number(item.version)) return null;
+  return payload;
+}
+
+function applyRecoveredImageToItem(item, payload) {
+  if (!item || !payload?.url) return false;
+  item.status = "generated";
+  item.error = "";
+  item.selectedImage = payload.url;
+  item.candidates ||= [];
+  const alreadyExists = item.candidates.some((candidate) => candidate.url === payload.url);
+  if (!alreadyExists) {
+    item.candidates.push({
+      url: payload.url,
+      filePath: payload.filePath || "",
+      currentUrl: payload.currentUrl || "",
+      currentFilePath: payload.currentFilePath || "",
+      originalUrl: payload.originalUrl || "",
+      width: payload.width || null,
+      height: payload.height || null,
+      requestedAspectRatio: payload.requestedAspectRatio || item.aspectRatio || "",
+      requestedSize: payload.requestedSize || "",
+      version: item.version,
+      createdAt: payload.savedAt ? new Date(payload.savedAt).toLocaleString("zh-CN", { hour12: false }) : new Date().toLocaleString("zh-CN", { hour12: false }),
+      source: payload.source || "recovered",
+      model: payload.model || "",
+      note: payload.note || (payload.filePath ? `已从本地输出恢复：${payload.filePath}` : "已从本地输出目录恢复。"),
+    });
+  }
+  item.log ||= [];
+  item.log.push({
+    title: `${item.label} v${item.version} 已恢复本地结果`,
+    body: payload.filePath ? `从 ${payload.filePath} 恢复到画布。` : "从 outputs/current 恢复到画布。",
+  });
+  return true;
+}
+
+async function recoverMissingLocalCandidateImages() {
+  const recoverableStatuses = new Set(["generated", "approved", "failed", "generating"]);
+  const queue = state.items.filter((item) => {
+    if (latestCandidate(item)?.url) return false;
+    return recoverableStatuses.has(item.status) || Boolean(item.selectedImage) || Boolean(item.error);
+  });
+  if (!queue.length) return 0;
+
+  let recovered = 0;
+  for (const item of queue) {
+    const payload = await recoverGeneratedImageFromDisk(item).catch(() => null);
+    if (applyRecoveredImageToItem(item, payload)) recovered += 1;
+  }
+  if (recovered) render();
+  return recovered;
 }
 
 function videoStatusLabel(status) {
@@ -2277,6 +4409,7 @@ function applyVideoPayloadToNode(node, payload) {
   node.videoCommand = payload.command || node.videoCommand || "";
   node.videoMode = payload.mode || node.videoMode;
   node.videoModel = payload.modelVersion || node.videoModel;
+  node.videoProvider = payload.provider || node.videoProvider || (String(node.videoModel || "").startsWith("kling-") ? "kling" : "dreamina");
   node.videoResolution = payload.resolution || node.videoResolution;
   node.videoGeneratedAt = new Date().toISOString();
 }
@@ -2412,6 +4545,7 @@ function imageAssetVideoRequest(node) {
     ratio: node.videoRatio || "9:16",
     duration: parseVideoDuration(node.videoDuration),
     modelVersion: node.videoModel || "seedance2.0fast",
+    provider: String(node.videoModel || "").startsWith("kling-") ? "kling" : node.videoProvider || "",
     resolution: node.videoResolution || "720p",
     context: {
       nodeId: state.selectedNodeId,
@@ -2438,7 +4572,8 @@ async function generateVideoForNode(nodeId) {
     showRunToast("缺少尾帧图片", ["首尾帧模式需要再上传一张尾帧图，或切回“全能参考”。"]);
     return;
   }
-  const confirmed = window.confirm("这会调用即梦 CLI 生成视频并消耗即梦额度，是否继续？");
+  const providerName = String(node.videoModel || "").startsWith("kling-") ? "可灵 API" : "即梦 CLI";
+  const confirmed = window.confirm(`这会调用${providerName}生成视频并消耗额度，是否继续？`);
   if (!confirmed) return;
   const resultNodeId = ensureVideoResultNode(nodeId);
   node.videoStatus = "submitting";
@@ -2485,6 +4620,11 @@ async function queryVideoForNode(nodeId) {
   try {
     const payload = await postVideoJson("/api/query-video", {
       submitId: node.videoSubmitId,
+      provider: node.videoProvider || (String(node.videoModel || "").startsWith("kling-") ? "kling" : ""),
+      modelVersion: node.videoModel || "",
+      mode: node.videoMode || "multimodal",
+      duration: parseVideoDuration(node.videoDuration),
+      resolution: node.videoResolution || "720p",
       context: {
         nodeId: sourceNodeId,
         sourceItemUid: node.sourceItemUid || "",
@@ -2548,7 +4688,7 @@ function renderResultPreview(item) {
       : "生成候选图";
 
   if (item.status === "generating") {
-    els.resultPreview.innerHTML = `<div class="result-preview-empty">正在请求生图接口，通常需要 1-2 分钟，请不要重复点击。</div>`;
+    els.resultPreview.innerHTML = `<div class="result-preview-empty">正在请求生图接口，通常需要 1-4 分钟。超过 4 分钟会停止等待，并自动检查本地输出目录。</div>`;
     return;
   }
 
@@ -2642,6 +4782,48 @@ function getProjectChecks() {
 
 function blockingProjectIssues() {
   return getProjectChecks().filter((check) => check.blocking && !check.ok);
+}
+
+function skuIssueLabel(skuId) {
+  const sku = getSku(skuId || DEFAULT_SKU_ID);
+  const ctx = getSkuContext(skuId || DEFAULT_SKU_ID);
+  return sku?.label ? `${sku.label}（${ctx.category}）` : ctx.category;
+}
+
+function blockingQueueIssues(queue = state.items) {
+  const targetItems = Array.isArray(queue) ? queue : [];
+  if (!targetItems.length) return [];
+  const issues = [];
+  const missingGarmentSkuIds = [...new Set(targetItems
+    .filter((item) => !getReferenceImageForSku(item.skuId || DEFAULT_SKU_ID, "garment"))
+    .map((item) => item.skuId || DEFAULT_SKU_ID))];
+  if (missingGarmentSkuIds.length) {
+    issues.push({
+      label: "服装图",
+      ok: false,
+      blocking: true,
+      detail: missingGarmentSkuIds.length === 1
+        ? `${skuIssueLabel(missingGarmentSkuIds[0])} 缺少服装图。`
+        : `${missingGarmentSkuIds.length} 个 SKU 缺少服装图：${missingGarmentSkuIds.map(skuIssueLabel).join("、")}。`,
+    });
+  }
+  const missingInfoSkuIds = [...new Set(targetItems
+    .filter((item) => {
+      const ctx = getSkuContext(item.skuId || DEFAULT_SKU_ID);
+      return !ctx.platformKey || !ctx.category || !ctx.style || !String(ctx.sellingPoints || "").trim();
+    })
+    .map((item) => item.skuId || DEFAULT_SKU_ID))];
+  if (missingInfoSkuIds.length) {
+    issues.push({
+      label: "SKU 信息",
+      ok: false,
+      blocking: true,
+      detail: missingInfoSkuIds.length === 1
+        ? `${skuIssueLabel(missingInfoSkuIds[0])} 的平台、品类、风格或卖点还不完整。`
+        : `${missingInfoSkuIds.length} 个 SKU 的策略信息不完整：${missingInfoSkuIds.map(skuIssueLabel).join("、")}。`,
+    });
+  }
+  return issues;
 }
 
 function showRunToast(title, details = []) {
@@ -2793,9 +4975,45 @@ function renderAssetPicker() {
   els.assetPickerModal.classList.remove("hidden");
 }
 
+function renderGeneratedAssetLibraryMarkup(entries) {
+  const visibleEntries = entries.slice(0, 18);
+  if (!visibleEntries.length) {
+    return `
+      <div class="tool-empty compact">
+        <strong>暂无生成素材</strong>
+        <span>主图、补图等候选图生成成功后，会同步出现在这里。</span>
+      </div>
+    `;
+  }
+  return `
+    <div class="generated-asset-grid">
+      ${visibleEntries.map((entry) => {
+        const roleLabel = isSupplementalItem(entry.item)
+          ? "风险补图"
+          : entry.item.deliveryPurposeLabel || "生图任务";
+        const storageLabel = candidateStorageLabel(entry.candidate);
+        return `
+          <article class="generated-asset-card">
+            <button type="button" class="generated-asset-thumb" data-rail-preview-src="${escapeHtml(entry.url)}" data-rail-preview-caption="${escapeHtml(entry.caption)}" data-rail-preview-item="${escapeHtml(entry.item.uid)}">
+              <img src="${escapeHtml(entry.url)}" alt="${escapeHtml(entry.caption)}" />
+            </button>
+            <div class="generated-asset-meta">
+              <strong>${escapeHtml(entry.item.label)}</strong>
+              <span>${escapeHtml(roleLabel)} · ${escapeHtml(entry.item.aspectRatio || "1:1")} · v${entry.candidate.version || entry.item.version}</span>
+              ${storageLabel ? `<small>${escapeHtml(storageLabel)}</small>` : ""}
+            </div>
+            <button type="button" class="generated-asset-locate" data-history-select="${escapeHtml(entry.item.uid)}">定位</button>
+          </article>
+        `;
+      }).join("")}
+    </div>
+  `;
+}
+
 function renderAssetLibraryMarkup() {
   const garmentReady = hasGarmentReference();
   const modelReady = Boolean(getReferenceImage("model"));
+  const generatedEntries = generatedHistoryEntries();
   return `
     <div class="tool-summary asset-summary">
       <div>
@@ -2834,6 +5052,16 @@ function renderAssetLibraryMarkup() {
         `;
       }).join("")}
     </div>
+    <section class="generated-asset-section">
+      <div class="asset-section-head">
+        <div>
+          <strong>生成素材</strong>
+          <span>候选图、补图和后续可复用图片</span>
+        </div>
+        <em>${generatedEntries.length} 张</em>
+      </div>
+      ${renderGeneratedAssetLibraryMarkup(generatedEntries)}
+    </section>
   `;
 }
 
@@ -2910,9 +5138,11 @@ function bindRailToolPanelEvents() {
   });
   els.railToolBody.querySelectorAll("[data-history-select]").forEach((button) => {
     button.addEventListener("click", () => {
+      const item = state.items.find((candidateItem) => candidateItem.uid === button.dataset.historySelect);
+      const targetNodeId = canvasNodeIdForItem(item);
       state.selectedId = button.dataset.historySelect;
-      state.selectedNodeId = "tasks";
-      state.selectedNodeIds = ["tasks"];
+      state.selectedNodeId = targetNodeId;
+      state.selectedNodeIds = [targetNodeId];
       render();
     });
   });
@@ -2926,9 +5156,10 @@ function bindRailToolPanelEvents() {
       item.selectedImage = candidate.url;
       item.log ||= [];
       item.log.push({ title: `${item.label} 已通过`, body: "在生成历史中选择为最终图。" });
+      const targetNodeId = canvasNodeIdForItem(item);
       state.selectedId = item.uid;
-      state.selectedNodeId = "tasks";
-      state.selectedNodeIds = ["tasks"];
+      state.selectedNodeId = targetNodeId;
+      state.selectedNodeIds = [targetNodeId];
       render();
     });
   });
@@ -3137,8 +5368,8 @@ function renderSkuOverview() {
   const nextAction = getNextProjectAction({ total, generatedCount, approvedCount, failedCount, hasGarment });
 
   els.overviewTitle.textContent = title;
-  els.overviewSubtitle.textContent = `${ctx.sellingPoints} · 从参考素材到主图、模特图、场景图、细节图和卖点模块。`;
-  els.overviewSkuMeta.textContent = `${ctx.platform} / ${ctx.category} / ${ctx.style}`;
+  els.overviewSubtitle.textContent = `${ctx.sellingPoints} · ${activeDeliveryPurposeDefinitions().map((purpose) => purpose.label).join("、")}。`;
+  els.overviewSkuMeta.textContent = `${ctx.platform} / ${ctx.category} / ${ctx.style} / ${state.items.length} 个规格`;
   els.overviewAssetStatus.textContent = assetParts.join(" · ");
   els.overviewTaskProgress.textContent = `${generatedCount}/${total} 已生成 · ${approvedCount}/${total} 已通过`;
   els.overviewNextAction.textContent = nextAction;
@@ -3225,6 +5456,7 @@ function renderInspector() {
     const firstNode = state.nodes[selectedNodes[0]];
     els.itemScale.value = firstNode.scale || 100;
     els.statusControl.classList.add("hidden");
+    els.aspectControl?.classList.add("hidden");
     els.promptTitle.textContent = "批量选择";
     els.promptText.value = selectedNodes.map((nodeId) => state.nodes[nodeId].title).join("、");
     els.deleteSelected.textContent = `删除 ${selectedNodes.length} 个节点`;
@@ -3236,6 +5468,7 @@ function renderInspector() {
       els.emptyInspector.classList.remove("hidden");
       els.inspector.classList.add("hidden");
       els.selectionValue.textContent = "未选中元素";
+      els.aspectControl?.classList.add("hidden");
       renderResultPreview(null);
       return;
     }
@@ -3244,6 +5477,7 @@ function renderInspector() {
     els.selectionValue.textContent = node.title;
     els.itemScale.value = node.scale || 100;
     els.statusControl.classList.add("hidden");
+    els.aspectControl?.classList.add("hidden");
     if (node.role === "image_asset") {
       normalizeImageAssetNode(node);
       renderImageAssetInspectorPreview(node);
@@ -3268,6 +5502,8 @@ function renderInspector() {
   els.itemScale.value = item.scale;
   els.statusControl.classList.remove("hidden");
   els.itemStatus.value = item.status;
+  els.aspectControl?.classList.remove("hidden");
+  if (els.itemAspectRatio) els.itemAspectRatio.value = supportedImageAspectRatios().includes(item.aspectRatio) ? item.aspectRatio : "1:1";
   els.promptTitle.textContent = "当前提示词";
   els.promptText.value = item.prompt;
   els.deleteSelected.textContent = "删除选中任务";
@@ -3404,12 +5640,12 @@ function render() {
 
 function refreshPrompts(shouldRender = true) {
   const selectedItemRef = selectedItem();
-  state.items.forEach((item) => {
-    const task = taskDefinitions.find((definition) => definition.id === item.taskId);
+  state.items.forEach((item, index) => {
+    const task = getTaskDefinitionForItem(item);
     if (!task) return;
-    item.prompt = makePrompt(task);
-    const ctx = getSkuContext();
-    item.uid = `${ctx.platformKey}_${ctx.categoryKey}_${item.taskId}_${item.uid.slice(-3)}`;
+    const skuId = item.skuId || DEFAULT_SKU_ID;
+    item.prompt = makePrompt(task, skuId);
+    item.uid = buildTaskItemUid(item.taskId, skuId, taskUidOrdinal(item, index));
   });
   if (selectedItemRef) {
     state.selectedId = selectedItemRef.uid;
@@ -3480,6 +5716,13 @@ async function generateSelectedImage() {
 
 async function generateImageForItem(item, options = {}) {
   const { renderBefore = true, renderAfter = true } = options;
+  if (item.status === "failed" || item.status === "generating") {
+    const recovered = await recoverGeneratedImageFromDisk(item).catch(() => null);
+    if (applyRecoveredImageToItem(item, recovered)) {
+      if (renderAfter) render();
+      return item;
+    }
+  }
   item.status = "generating";
   item.error = "";
   item.candidates = (item.candidates || []).filter((candidate) => candidate.version !== item.version || candidate.source !== "mock");
@@ -3500,6 +5743,10 @@ async function generateImageForItem(item, options = {}) {
       currentUrl: result.currentUrl || "",
       currentFilePath: result.currentFilePath || "",
       originalUrl: result.originalUrl || "",
+      width: result.width || null,
+      height: result.height || null,
+      requestedAspectRatio: result.requestedAspectRatio || latestItem.aspectRatio || "",
+      requestedSize: result.requestedSize || "",
       version: latestItem.version,
       createdAt: new Date().toLocaleString("zh-CN", { hour12: false }),
       source: result.source || "api",
@@ -3552,19 +5799,18 @@ async function runGenerationQueue(queue, options = {}) {
     render();
     return false;
   }
-  const blockers = blockingProjectIssues();
-  if (blockers.length) {
-    state.batch.message = "";
-    showRunToast("还不能一键生成", blockers.map((item) => item.detail));
-    render();
-    return false;
-  }
-
   if (queue.length === 0) {
     state.batch.message = "";
     showRunToast(emptyTitle, emptyDetails);
     render();
     return true;
+  }
+  const blockers = blockingQueueIssues(queue);
+  if (blockers.length) {
+    state.batch.message = "";
+    showRunToast("还不能生成", blockers.map((item) => item.detail));
+    render();
+    return false;
   }
 
   const summary = confirmLines.length
@@ -3663,6 +5909,79 @@ async function retryFailedImages() {
   });
 }
 
+async function generateColumnImages(skuId) {
+  prepareBatchRun();
+  state.activeSkuId = skuId || DEFAULT_SKU_ID;
+  const inColumn = (item) => (item.skuId || DEFAULT_SKU_ID) === skuId;
+  let queue = runnableItems().filter(inColumn);
+  const columnItems = state.items.filter(inColumn);
+  if (queue.length === 0 && columnItems.length > 0 && columnItems.every((item) => latestCandidate(item)?.url)) {
+    const confirmed = window.confirm([
+      "这一列的任务都已经有候选图。",
+      "是否重新生成本列全部任务？",
+    ].join("\n"));
+    if (!confirmed) {
+      showRunToast("已保留本列图片", ["没有重新生成，当前候选图保持不变。"]);
+      render();
+      return false;
+    }
+    resetItemsForRegeneration(columnItems);
+    queue = runnableItems().filter(inColumn);
+  }
+  const ctx = getSkuContext(skuId);
+  return runGenerationQueue(queue, {
+    emptyTitle: "本列没有需要生成的任务",
+    emptyDetails: ["这一列的任务都已生成或已通过。"],
+    confirmLines: [
+      `将运行「${ctx.category}」这一列的 ${queue.length} 个任务。`,
+      "只生成本列，其它 SKU 不受影响。",
+    ],
+    cancelTitle: "已取消本列生成",
+    initialMessage: `「${ctx.category}」列生成准备中`,
+    itemMessagePrefix: "正在生成",
+    completedMessage: `「${ctx.category}」列完成`,
+  });
+}
+
+async function generateSupplementalImagesForNode(nodeId) {
+  const riskNodeId = resolveSupplementalRiskSourceForNode(nodeId);
+  if (!riskNodeId) return false;
+  prepareBatchRun();
+  const node = normalizeSupplementalTasksNode(state.nodes[nodeId]);
+  if (!supplementalItemsForNode(nodeId).length) {
+    upsertSupplementalItemsForRiskNode(riskNodeId);
+  }
+  const inSupplement = (item) => item.sourceRiskNodeId === riskNodeId;
+  let queue = runnableItems().filter(inSupplement);
+  const columnItems = state.items.filter(inSupplement);
+  if (queue.length === 0 && columnItems.length > 0 && columnItems.every((item) => latestCandidate(item)?.url)) {
+    const confirmed = window.confirm([
+      "这个补图节点里的任务都已经有候选图。",
+      "是否重新生成全部补图任务？",
+    ].join("\n"));
+    if (!confirmed) {
+      showRunToast("已保留补图候选", ["没有重新生成，当前补图候选图保持不变。"]);
+      render();
+      return false;
+    }
+    resetItemsForRegeneration(columnItems);
+    queue = runnableItems().filter(inSupplement);
+  }
+  const ctx = getSkuContext(node?.skuId || DEFAULT_SKU_ID);
+  return runGenerationQueue(queue, {
+    emptyTitle: "没有需要生成的补图任务",
+    emptyDetails: ["这个补图节点里的任务都已生成或已通过。"],
+    confirmLines: [
+      `将运行「${ctx.category}」的 ${queue.length} 个补图任务。`,
+      "只生成当前补图节点，不会影响原平台生图任务列。",
+    ],
+    cancelTitle: "已取消补图生成",
+    initialMessage: "补图任务生成准备中",
+    itemMessagePrefix: "正在生成补图",
+    completedMessage: "补图任务完成",
+  });
+}
+
 function describeEmptyGenerationQueue() {
   if (state.items.length === 0) {
     return ["当前没有生图任务。"];
@@ -3715,7 +6034,60 @@ async function exportCurrentPackage() {
 }
 
 async function buildPackageFiles(slug) {
+  ensureSkus();
+  syncDefaultSkuFromDom();
   const ctx = getSkuContext();
+  const skuList = ensureSkus();
+  const skuFolderMap = new Map(skuList.map((sku, index) => [
+    sku.id,
+    `skus/${String(index + 1).padStart(2, "0")}_${safeFileName(sku.label || sku.id)}`,
+  ]));
+  const itemsBySku = new Map(skuList.map((sku) => [sku.id, []]));
+  state.items.forEach((item) => {
+    const skuId = item.skuId || DEFAULT_SKU_ID;
+    if (!itemsBySku.has(skuId)) itemsBySku.set(skuId, []);
+    itemsBySku.get(skuId).push(item);
+  });
+  const skuReferenceSummaries = (skuId) => referenceAssetDefinitions
+    .map((definition) => {
+      const image = getReferenceImageForSku(skuId, definition.id);
+      if (!image) return null;
+      const sku = getSku(skuId);
+      const fileName = skuId === DEFAULT_SKU_ID
+        ? getReferenceAsset(definition.id).fileName
+        : sku[`${definition.id}FileName`];
+      return {
+        id: definition.id,
+        label: definition.label,
+        fileName: fileName || "",
+        purpose: definition.purpose,
+      };
+    })
+    .filter(Boolean);
+  const skuExportSummary = (sku) => {
+    const skuId = sku.id || DEFAULT_SKU_ID;
+    const skuItems = itemsBySku.get(skuId) || [];
+    const skuGenerated = skuItems.filter((item) => latestCandidate(item)?.url).length;
+    const skuApproved = skuItems.filter((item) => item.status === "approved").length;
+    const skuFailed = skuItems.filter((item) => item.status === "failed").length;
+    return {
+      id: skuId,
+      label: sku.label || skuId,
+      folder: skuFolderMap.get(skuId) || `skus/${safeFileName(skuId)}`,
+      context: getSkuContext(skuId),
+      deliveryPurposes: activeDeliveryPurposeDefinitionsForSku(skuId).map((purpose) => ({
+        id: purpose.id,
+        label: purpose.label,
+        summary: purpose.summary,
+      })),
+      deliverySummary: selectedDeliverySummaryForSku(skuId),
+      references: skuReferenceSummaries(skuId),
+      taskCount: skuItems.length,
+      generatedCount: skuGenerated,
+      approvedCount: skuApproved,
+      failedCount: skuFailed,
+    };
+  };
   const files = [];
   const addText = (filePath, content) => {
     files.push({ path: `${slug}/${filePath}`, data: new TextEncoder().encode(content) });
@@ -3727,6 +6099,12 @@ async function buildPackageFiles(slug) {
   addText("input/product-info.json", JSON.stringify({
     canvasTitle: els.canvasTitle.value.trim() || "未命名画布",
     sku: ctx,
+    deliveryPurposes: activeDeliveryPurposeDefinitions().map((purpose) => ({
+      id: purpose.id,
+      label: purpose.label,
+      summary: purpose.summary,
+    })),
+    deliverySummary: selectedDeliverySummary(),
     references: activeReferenceAssets().map((asset) => ({
       id: asset.id,
       label: asset.label,
@@ -3735,6 +6113,7 @@ async function buildPackageFiles(slug) {
     })),
     createdAt: new Date().toISOString(),
     taskCount: state.items.length,
+    skus: skuList.map(skuExportSummary),
   }, null, 2));
 
   for (const asset of activeReferenceAssets()) {
@@ -3749,17 +6128,31 @@ async function buildPackageFiles(slug) {
     `- 品类：${ctx.category}`,
     `- 风格：${ctx.style}`,
     `- 卖点：${ctx.sellingPoints}`,
+    `- 平台任务：${activeDeliveryPurposeDefinitions().map((purpose) => purpose.label).join("、")}`,
+    `- 交付规格：${selectedDeliverySummary()}`,
     `- 任务数：${state.items.length}`,
     "",
     "## 图片任务",
-    ...state.items.map((item) => `- ${item.label}：${item.purpose}`),
+    ...state.items.map((item) => `- ${item.label}（${item.aspectRatio || "1:1"} / ${item.deliveryPurposeLabel || "交付任务"}）：${item.purpose}`),
   ].join("\n"));
 
   addText("tasks/image-tasks.json", JSON.stringify(state.items.map((item) => ({
     uid: item.uid,
+    skuId: item.skuId || DEFAULT_SKU_ID,
+    skuLabel: getSku(item.skuId || DEFAULT_SKU_ID)?.label || "",
     taskId: item.taskId,
     label: item.label,
     type: item.type,
+    baseTaskId: item.baseTaskId || item.taskId,
+    aspectRatio: item.aspectRatio || "1:1",
+    deliveryPurposeId: item.deliveryPurposeId || "",
+    deliveryPurposeLabel: item.deliveryPurposeLabel || "",
+    role: item.role || "",
+    sourceRiskNodeId: item.sourceRiskNodeId || "",
+    sourceTaskNodeId: item.sourceTaskNodeId || "",
+    supplementKind: item.supplementKind || "",
+    riskPoint: item.riskPoint || "",
+    riskAction: item.riskAction || "",
     status: item.status,
     version: item.version,
     purpose: item.purpose,
@@ -3788,6 +6181,156 @@ async function buildPackageFiles(slug) {
     }
   }
 
+  for (const sku of skuList) {
+    const skuId = sku.id || DEFAULT_SKU_ID;
+    const skuCtx = getSkuContext(skuId);
+    const skuFolder = skuFolderMap.get(skuId) || `skus/${safeFileName(skuId)}`;
+    const skuItems = itemsBySku.get(skuId) || [];
+    const skuCopyNodes = Object.values(state.nodes).filter((node) => node?.role === "copywriting" && node.copyData && (node.skuId || DEFAULT_SKU_ID) === skuId);
+    const skuRiskNodes = Object.values(state.nodes).filter((node) => node?.role === "return_risk" && node.riskData && (node.skuId || DEFAULT_SKU_ID) === skuId);
+
+    addText(`${skuFolder}/input/product-info.json`, JSON.stringify(skuExportSummary(sku), null, 2));
+
+    for (const definition of referenceAssetDefinitions) {
+      const imageUrl = getReferenceImageForSku(skuId, definition.id);
+      if (!imageUrl) continue;
+      const reference = await imageUrlToFile(imageUrl, `${skuId}_${definition.id}`);
+      addBinary(`${skuFolder}/input/references/${safeFileName(definition.id)}.${reference.extension}`, reference.data);
+    }
+
+    addText(`${skuFolder}/tasks/visual-plan.md`, [
+      `# ${sku.label || skuId} 视觉生产任务`,
+      "",
+      `- 平台：${skuCtx.platform}`,
+      `- 品类：${skuCtx.category}`,
+      `- 风格：${skuCtx.style}`,
+      `- 卖点：${skuCtx.sellingPoints}`,
+      `- 平台任务：${activeDeliveryPurposeDefinitionsForSku(skuId).map((purpose) => purpose.label).join("、")}`,
+      `- 交付规格：${selectedDeliverySummaryForSku(skuId)}`,
+      `- 任务数：${skuItems.length}`,
+      "",
+      "## 图片任务",
+      ...skuItems.map((item) => `- ${item.label}（${item.aspectRatio || "1:1"} / ${item.deliveryPurposeLabel || "交付任务"}）：${item.purpose}`),
+    ].join("\n"));
+
+    addText(`${skuFolder}/tasks/image-tasks.json`, JSON.stringify(skuItems.map((item) => ({
+      uid: item.uid,
+      skuId,
+      taskId: item.taskId,
+      label: item.label,
+      type: item.type,
+      baseTaskId: item.baseTaskId || item.taskId,
+      aspectRatio: item.aspectRatio || "1:1",
+      deliveryPurposeId: item.deliveryPurposeId || "",
+      deliveryPurposeLabel: item.deliveryPurposeLabel || "",
+      role: item.role || "",
+      sourceRiskNodeId: item.sourceRiskNodeId || "",
+      sourceTaskNodeId: item.sourceTaskNodeId || "",
+      supplementKind: item.supplementKind || "",
+      riskPoint: item.riskPoint || "",
+      riskAction: item.riskAction || "",
+      status: item.status,
+      version: item.version,
+      purpose: item.purpose,
+      promptFile: `prompts/${safeFileName(item.uid)}_v${item.version}.txt`,
+      candidateCount: item.candidates?.length || 0,
+      qualityChecks: normalizeQualityChecks(item.qualityChecks),
+      qualityStats: qualityCheckStats(item),
+    })), null, 2));
+
+    for (const item of skuItems) {
+      addText(`${skuFolder}/prompts/${safeFileName(item.uid)}_v${item.version}.txt`, item.prompt);
+      const candidates = item.candidates || [];
+      for (let index = 0; index < candidates.length; index += 1) {
+        const candidate = candidates[index];
+        if (!candidate.url) continue;
+        const image = await imageUrlToFile(candidate.url, `${safeFileName(item.uid)}_${index + 1}`);
+        addBinary(`${skuFolder}/outputs/candidates/${safeFileName(item.uid)}/v${candidate.version || item.version}/${String(index + 1).padStart(2, "0")}_${safeFileName(item.label)}.${image.extension}`, image.data);
+      }
+      const selected = latestCandidate(item);
+      if (item.status === "approved" && selected?.url) {
+        const image = await imageUrlToFile(selected.url, safeFileName(item.uid));
+        addBinary(`${skuFolder}/outputs/selected/${safeFileName(item.uid)}.${image.extension}`, image.data);
+      }
+    }
+
+    addText(`${skuFolder}/review/feedback-log.md`, skuItems.flatMap((item) => [
+      `## ${item.label} / ${item.uid}`,
+      ...(item.log?.length ? item.log.map((entry) => `- ${entry.title}: ${entry.body}`) : ["- 暂无反馈"]),
+      "",
+    ]).join("\n"));
+
+    addText(`${skuFolder}/review/quality-report.md`, skuItems.flatMap((item) => {
+      const checks = normalizeQualityChecks(item.qualityChecks);
+      const stats = qualityCheckStats(item);
+      return [
+        `## ${item.label} / ${item.uid}`,
+        `- 状态：${statusLabel(item.status) || item.status}`,
+        `- 质检进度：${stats.passed}/${stats.total}`,
+        ...qualityCheckGroups.flatMap((group) => [
+          `- ${group.title}`,
+          ...group.checks.map(([id, label]) => `  - ${checks[id] ? "[x]" : "[ ]"} ${label}`),
+        ]),
+        "",
+      ];
+    }).join("\n"));
+
+    addText(`${skuFolder}/review/version-history.json`, JSON.stringify(skuItems.map((item) => ({
+      uid: item.uid,
+      label: item.label,
+      role: item.role || "",
+      sourceRiskNodeId: item.sourceRiskNodeId || "",
+      supplementKind: item.supplementKind || "",
+      riskPoint: item.riskPoint || "",
+      riskAction: item.riskAction || "",
+      version: item.version,
+      status: item.status,
+      error: item.error || "",
+      qualityChecks: normalizeQualityChecks(item.qualityChecks),
+      qualityStats: qualityCheckStats(item),
+      candidates: (item.candidates || []).map(summarizeCandidate),
+      log: item.log || [],
+    })), null, 2));
+
+    if (skuCopyNodes.length) {
+      addText(`${skuFolder}/copy/商品文案.md`, skuCopyNodes.flatMap((node, index) => {
+        const data = node.copyData;
+        return [
+          skuCopyNodes.length > 1 ? `# 文案方案 ${index + 1}` : "# 商品文案",
+          `> 卖点：${data.sellingPoints || skuCtx.sellingPoints}`,
+          "",
+          "## 商品标题",
+          ...(data.titles || []).map((t) => `- ${t}`),
+          "",
+          "## 详情页卖点",
+          ...(data.detail || []).map((t) => `- ${t}`),
+          "",
+          "## 种草短文",
+          data.seeding || "",
+          "",
+        ];
+      }).join("\n"));
+    }
+
+    if (skuRiskNodes.length) {
+      addText(`${skuFolder}/review/return-risk.md`, skuRiskNodes.flatMap((node) => {
+        const data = node.riskData;
+        return [
+          `# 退货风险预判 · ${data.level || "中"}`,
+          `> ${data.summary || ""}`,
+          "",
+          ...(data.risks || []).flatMap((r) => [
+            `## ${r.point || ""}`,
+            `- 原因：${r.reason || ""}`,
+            `- 应对：${r.action || ""}`,
+          ]),
+          data.note ? `\n_${data.note}_` : "",
+          "",
+        ];
+      }).join("\n"));
+    }
+  }
+
   addText("review/feedback-log.md", state.items.flatMap((item) => [
     `## ${item.label} / ${item.uid}`,
     ...(item.log?.length ? item.log.map((entry) => `- ${entry.title}: ${entry.body}`) : ["- 暂无反馈"]),
@@ -3812,6 +6355,11 @@ async function buildPackageFiles(slug) {
   addText("review/version-history.json", JSON.stringify(state.items.map((item) => ({
     uid: item.uid,
     label: item.label,
+    role: item.role || "",
+    sourceRiskNodeId: item.sourceRiskNodeId || "",
+    supplementKind: item.supplementKind || "",
+    riskPoint: item.riskPoint || "",
+    riskAction: item.riskAction || "",
     version: item.version,
     status: item.status,
     error: item.error || "",
@@ -3821,6 +6369,46 @@ async function buildPackageFiles(slug) {
     log: item.log || [],
   })), null, 2));
 
+  const copyNodes = Object.values(state.nodes).filter((node) => node?.role === "copywriting" && node.copyData);
+  if (copyNodes.length) {
+    addText("copy/商品文案.md", copyNodes.flatMap((node, index) => {
+      const data = node.copyData;
+      return [
+        copyNodes.length > 1 ? `# 文案方案 ${index + 1}` : "# 商品文案",
+        `> 卖点：${data.sellingPoints || ctx.sellingPoints}`,
+        "",
+        "## 商品标题",
+        ...(data.titles || []).map((t) => `- ${t}`),
+        "",
+        "## 详情页卖点",
+        ...(data.detail || []).map((t) => `- ${t}`),
+        "",
+        "## 种草短文",
+        data.seeding || "",
+        "",
+      ];
+    }).join("\n"));
+  }
+
+  const riskNodes = Object.values(state.nodes).filter((node) => node?.role === "return_risk" && node.riskData);
+  if (riskNodes.length) {
+    addText("review/return-risk.md", riskNodes.flatMap((node) => {
+      const data = node.riskData;
+      return [
+        `# 退货风险预判 · ${data.level || "中"}`,
+        `> ${data.summary || ""}`,
+        "",
+        ...(data.risks || []).flatMap((r) => [
+          `## ${r.point || ""}`,
+          `- 原因：${r.reason || ""}`,
+          `- 应对：${r.action || ""}`,
+        ]),
+        data.note ? `\n_${data.note}_` : "",
+        "",
+      ];
+    }).join("\n"));
+  }
+
   addText("manifest.json", JSON.stringify({
     slug,
     exportedAt: new Date().toISOString(),
@@ -3828,6 +6416,7 @@ async function buildPackageFiles(slug) {
     category: ctx.category,
     style: ctx.style,
     sellingPoints: ctx.sellingPoints,
+    skus: skuList.map(skuExportSummary),
     generatedCount: generatedItems().length,
     approvedCount: approvedItems().length,
     failedCount: failedItems().length,
@@ -4325,10 +6914,14 @@ function setupEvents() {
     item.status = els.itemStatus.value;
     render();
   });
+  els.itemAspectRatio?.addEventListener("change", () => {
+    updateSelectedItemAspectRatio(els.itemAspectRatio.value);
+  });
   els.promptText.addEventListener("input", () => {
     const item = selectedItem();
     if (item) {
       item.prompt = els.promptText.value;
+      if (isSupplementalItem(item)) item.promptEdited = true;
       saveState();
       return;
     }
@@ -4526,6 +7119,7 @@ renderCustomSkuInputs();
 if (restoredState) {
   render();
   restoreVideoPolling();
+  recoverMissingLocalCandidateImages();
 } else {
   createDefaultPlan();
   requestAnimationFrame(fitBoard);

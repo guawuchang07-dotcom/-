@@ -1,0 +1,14 @@
+{
+  "name": "clothing-visual-workbench",
+  "version": "0.1.0",
+  "private": true,
+  "description": "服装电商视觉上架工作台 Demo",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "check": "node --check app.js && node --check server.js"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
