@@ -91,6 +91,12 @@ function makeSampleLibraryImage(kind, title, bgColor, accentColor) {
 
 const STORAGE_KEY = "clothing-visual-canvas-state-v1";
 const PROJECT_SCHEMA_VERSION = 5;
+const PROJECT_DB_NAME = "clothing-visual-workbench";
+const PROJECT_DB_VERSION = 1;
+const PROJECT_STORE_NAME = "projects";
+const NEW_PROJECT_SESSION_KEY = "clothing-visual-new-project";
+const SAVE_DEBOUNCE_MS = 800;
+const BROWSER_BACKUP_SESSION_KEY = "clothing-visual-browser-backup-session-v1";
 const MAX_REFERENCE_IMAGE_SIDE = 1440;
 const MAX_REFERENCE_DATA_URL_LENGTH = 1_500_000;
 const REFERENCE_IMAGE_QUALITY = 0.86;
@@ -103,6 +109,11 @@ const DEFAULT_CANVAS_ZOOM = 0.66;
 const FIT_CANVAS_MAX_ZOOM = 0.72;
 const CURRENT_LAYOUT_VERSION = 4;
 const DEFAULT_SKU_ID = "sku_default";
+
+function createProjectId() {
+  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
+  return `project_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+}
 
 const referenceAssetDefinitions = [
   {
@@ -430,7 +441,7 @@ const defaultNodes = {
   tasks: { role: "tasks", title: "生图任务", type: "任务", x: 1480, y: 300, width: 860, height: 500, scale: 100, notes: "每张图片都是一个可审片、可改提示词、可迭代的任务。" },
   copywriting: { role: "copywriting", title: "文案生成", type: "文案", skuId: DEFAULT_SKU_ID, x: 2500, y: 300, width: 520, height: 460, scale: 100, notes: "读取当前平台任务列的图片、提示词和卖点，生成标题、卖点文案和种草短文。" },
   return_risk: { role: "return_risk", title: "退货风险提示", type: "风控", skuId: DEFAULT_SKU_ID, x: 3140, y: 300, width: 460, height: 420, scale: 100, notes: "读取当前平台任务列的图片、提示词和质检状态，提示退货风险和需要补齐的素材。" },
-  supplemental_tasks: { role: "supplemental_tasks", title: "补图任务", type: "补图", skuId: DEFAULT_SKU_ID, sourceRiskNodeId: "return_risk", x: 3140, y: 810, width: 680, height: 420, scale: 100, notes: "根据退货风险建议自动生成的补充图片任务，可单张生成或本列生成。" },
+  supplemental_tasks: { role: "supplemental_tasks", title: "补图任务", type: "补图", skuId: DEFAULT_SKU_ID, sourceRiskNodeId: "return_risk", x: 3720, y: 300, width: 680, height: 420, scale: 100, notes: "根据退货风险建议自动生成的补充图片任务，可单张生成或本列生成。" },
 };
 
 function createEmptyReferenceAssets() {
@@ -677,6 +688,8 @@ function refreshComputedQualityChecks(item) {
 }
 
 const state = {
+  projectId: createProjectId(),
+  projectCreatedAt: new Date().toISOString(),
   zoom: DEFAULT_CANVAS_ZOOM,
   panX: 24,
   panY: 24,
@@ -714,6 +727,10 @@ const state = {
   },
   queuePanelOpen: false,
   railTool: null,
+  batchReview: {
+    open: false,
+    selectedUids: [],
+  },
   compare: {
     itemUid: null,
     leftIndex: 0,
@@ -766,6 +783,8 @@ const els = {
   queueToggleButton: document.querySelector("#queueToggleButton"),
   panelToggleButton: document.querySelector("#panelToggleButton"),
   retryFailedButton: document.querySelector("#retryFailedButton"),
+  projectSaveStatus: document.querySelector("#projectSaveStatus"),
+  batchReviewButton: document.querySelector("#batchReviewButton"),
   batchGenerateButton: document.querySelector("#batchGenerateButton"),
   exportZipButton: document.querySelector("#exportZipButton"),
   saveProjectButton: document.querySelector("#saveProjectButton"),
@@ -790,6 +809,7 @@ const els = {
   resultPreview: document.querySelector("#resultPreview"),
   railAddButton: document.querySelector("#railAddButton"),
   railAddZone: document.querySelector(".rail-add-zone"),
+  railProjectsButton: document.querySelector("#railProjectsButton"),
   railAssetsButton: document.querySelector("#railAssetsButton"),
   railHistoryButton: document.querySelector("#railHistoryButton"),
   railToolPanel: document.querySelector("#railToolPanel"),
@@ -827,6 +847,15 @@ const els = {
   assetPickerTitle: document.querySelector("#assetPickerTitle"),
   assetPickerBody: document.querySelector("#assetPickerBody"),
   closeAssetPicker: document.querySelector("#closeAssetPicker"),
+  batchReviewModal: document.querySelector("#batchReviewModal"),
+  closeBatchReview: document.querySelector("#closeBatchReview"),
+  batchReviewSummary: document.querySelector("#batchReviewSummary"),
+  batchReviewGrid: document.querySelector("#batchReviewGrid"),
+  batchReviewSelection: document.querySelector("#batchReviewSelection"),
+  selectPendingReview: document.querySelector("#selectPendingReview"),
+  selectAllReview: document.querySelector("#selectAllReview"),
+  clearBatchReview: document.querySelector("#clearBatchReview"),
+  batchApproveButton: document.querySelector("#batchApproveButton"),
 };
 
 function setSelectedNode(nodeId, append = false) {
@@ -1369,6 +1398,7 @@ function ensureSupplementalTasksNode(riskNodeId) {
   const existing = supplementalNodeEntryForRiskNode(riskNodeId);
   if (existing) {
     normalizeSupplementalTasksNode(existing[1]);
+    alignSupplementalNodeWithRisk(existing[0], riskNodeId);
     ensureWorkflowConnection(riskNodeId, existing[0]);
     return existing[0];
   }
@@ -1380,8 +1410,8 @@ function ensureSupplementalTasksNode(riskNodeId) {
     type: "补图",
     skuId: source.skuId || riskNode.skuId || DEFAULT_SKU_ID,
     sourceRiskNodeId: riskNodeId,
-    x: riskNode.x,
-    y: riskNode.y + (riskNode.height || 420) + 90,
+    x: riskNode.x + (riskNode.width || defaultNodes.return_risk.width) + 120,
+    y: riskNode.y,
     width: 680,
     height: 420,
     scale: 100,
@@ -1389,6 +1419,28 @@ function ensureSupplementalTasksNode(riskNodeId) {
   });
   ensureWorkflowConnection(riskNodeId, nodeId);
   return nodeId;
+}
+
+function alignSupplementalNodeWithRisk(nodeId, riskNodeId) {
+  const node = state.nodes?.[nodeId];
+  const riskNode = state.nodes?.[riskNodeId];
+  if (!node || node.role !== "supplemental_tasks" || !riskNode || riskNode.role !== "return_risk") return false;
+  const nextX = (Number(riskNode.x) || 0) + (Number(riskNode.width) || defaultNodes.return_risk.width) + 120;
+  const nextY = Number(riskNode.y) || defaultNodes.return_risk.y;
+  const changed = node.x !== nextX || node.y !== nextY;
+  node.x = nextX;
+  node.y = nextY;
+  return changed;
+}
+
+function alignSupplementalNodesWithRiskNodes() {
+  let changed = false;
+  Object.entries(state.nodes || {}).forEach(([nodeId, node]) => {
+    if (node?.role !== "supplemental_tasks") return;
+    const riskNodeId = resolveSupplementalRiskSourceForNode(nodeId);
+    if (riskNodeId && alignSupplementalNodeWithRisk(nodeId, riskNodeId)) changed = true;
+  });
+  return changed;
 }
 
 function openSupplementalTasksFromRisk(riskNodeId) {
@@ -1523,7 +1575,7 @@ function ensureWorkflowReviewChain(skuId = DEFAULT_SKU_ID) {
 
 function ensureWorkflowReviewChainsForTaskNodes() {
   Object.values(state.nodes || {})
-    .filter((node) => node?.role === "tasks")
+    .filter((node) => node?.role === "tasks" && !node.recoveredOnly)
     .forEach((node) => ensureWorkflowReviewChain(node.skuId || DEFAULT_SKU_ID));
 }
 
@@ -1739,7 +1791,8 @@ function createItem(task, index, skuId = DEFAULT_SKU_ID) {
 
 function createDefaultPlan() {
   ensureDefaultWorkflowNodes();
-  state.items = getPlannedTaskDefinitions().map(createItem);
+  alignSupplementalNodesWithRiskNodes();
+  state.items = getPlannedTaskDefinitions().map((task, index) => createItem(task, index, DEFAULT_SKU_ID));
   state.selectedNodeId = "tasks";
   state.selectedNodeIds = ["tasks"];
   state.selectedId = state.items[0]?.uid || null;
@@ -2180,6 +2233,8 @@ function serializeState() {
   return {
     schemaVersion: PROJECT_SCHEMA_VERSION,
     layoutVersion: CURRENT_LAYOUT_VERSION,
+    projectId: state.projectId,
+    projectCreatedAt: state.projectCreatedAt,
     zoom: state.zoom,
     panX: state.panX,
     panY: state.panY,
@@ -2218,16 +2273,348 @@ function serializeProjectFile() {
   };
 }
 
-function saveState() {
+let projectPersistenceReady = false;
+let projectSaveTimer = null;
+let projectSaveSequence = 0;
+let projectSaveChain = Promise.resolve();
+let pendingProjectSnapshot = null;
+let lastCompletedProjectSave = 0;
+
+function setProjectSaveStatus(status, message) {
+  if (!els.projectSaveStatus) return;
+  els.projectSaveStatus.classList.remove("saving", "saved", "failed");
+  els.projectSaveStatus.classList.add(status);
+  els.projectSaveStatus.textContent = message || (status === "saving" ? "保存中" : status === "failed" ? "保存失败" : "已保存");
+}
+
+function saveState(options = {}) {
+  const snapshot = serializeState();
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(serializeState()));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot));
   } catch (error) {
     console.warn("保存画布状态失败", error);
+  }
+  if (options.remote === false || !projectPersistenceReady) return Promise.resolve(false);
+  return queueProjectSave(snapshot, { immediate: Boolean(options.immediate) });
+}
+
+function queueProjectSave(snapshot, { immediate = false } = {}) {
+  pendingProjectSnapshot = snapshot;
+  const revision = ++projectSaveSequence;
+  setProjectSaveStatus("saving");
+  if (projectSaveTimer) {
+    clearTimeout(projectSaveTimer);
+    projectSaveTimer = null;
+  }
+  if (immediate) return flushProjectSave();
+  projectSaveTimer = window.setTimeout(() => {
+    projectSaveTimer = null;
+    void flushProjectSave();
+  }, SAVE_DEBOUNCE_MS);
+  return Promise.resolve(revision);
+}
+
+function flushProjectSave() {
+  if (projectSaveTimer) {
+    clearTimeout(projectSaveTimer);
+    projectSaveTimer = null;
+  }
+  const snapshot = pendingProjectSnapshot || serializeState();
+  pendingProjectSnapshot = null;
+  const revision = projectSaveSequence || ++projectSaveSequence;
+  projectSaveChain = projectSaveChain.catch(() => null).then(async () => {
+    setProjectSaveStatus("saving");
+    const response = await fetch("/api/projects/current", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ project: snapshot }),
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(payload.error || `HTTP ${response.status}`);
+    lastCompletedProjectSave = Math.max(lastCompletedProjectSave, revision);
+    if (revision === projectSaveSequence && !pendingProjectSnapshot && !projectSaveTimer) {
+      setProjectSaveStatus("saved");
+    }
+    return payload;
+  }).catch((error) => {
+    console.warn("保存当前项目到本地服务失败", error);
+    if (revision >= projectSaveSequence) {
+      setProjectSaveStatus("failed", "保存失败");
+    }
+    return null;
+  });
+  return projectSaveChain;
+}
+
+let projectDatabasePromise = null;
+
+function openProjectDatabase() {
+  if (!("indexedDB" in window)) {
+    return Promise.reject(new Error("当前浏览器不支持项目历史存储。"));
+  }
+  if (projectDatabasePromise) return projectDatabasePromise;
+  projectDatabasePromise = new Promise((resolve, reject) => {
+    const request = indexedDB.open(PROJECT_DB_NAME, PROJECT_DB_VERSION);
+    request.onupgradeneeded = () => {
+      const database = request.result;
+      if (!database.objectStoreNames.contains(PROJECT_STORE_NAME)) {
+        const store = database.createObjectStore(PROJECT_STORE_NAME, { keyPath: "id" });
+        store.createIndex("updatedAt", "updatedAt");
+      }
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => {
+      projectDatabasePromise = null;
+      reject(request.error || new Error("项目数据库打开失败。"));
+    };
+  });
+  return projectDatabasePromise;
+}
+
+async function readLegacyProjectArchives() {
+  const database = await openProjectDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = database.transaction(PROJECT_STORE_NAME, "readonly");
+    const request = transaction.objectStore(PROJECT_STORE_NAME).getAll();
+    request.onsuccess = () => {
+      const records = Array.isArray(request.result) ? request.result : [];
+      resolve(records.sort((a, b) => String(b.updatedAt || "").localeCompare(String(a.updatedAt || ""))));
+    };
+    request.onerror = () => reject(request.error || new Error("读取历史项目失败。"));
+  });
+}
+
+async function readLegacyProjectArchive(projectId) {
+  const database = await openProjectDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = database.transaction(PROJECT_STORE_NAME, "readonly");
+    const request = transaction.objectStore(PROJECT_STORE_NAME).get(projectId);
+    request.onsuccess = () => resolve(request.result || null);
+    request.onerror = () => reject(request.error || new Error("读取项目失败。"));
+  });
+}
+
+async function writeLegacyProjectArchive(record) {
+  const database = await openProjectDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = database.transaction(PROJECT_STORE_NAME, "readwrite");
+    transaction.objectStore(PROJECT_STORE_NAME).put(record);
+    transaction.oncomplete = () => resolve(record);
+    transaction.onerror = () => reject(transaction.error || new Error("保存历史项目失败。"));
+  });
+}
+
+async function removeLegacyProjectArchive(projectId) {
+  const database = await openProjectDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = database.transaction(PROJECT_STORE_NAME, "readwrite");
+    transaction.objectStore(PROJECT_STORE_NAME).delete(projectId);
+    transaction.oncomplete = () => resolve();
+    transaction.onerror = () => reject(transaction.error || new Error("删除历史项目失败。"));
+  });
+}
+
+async function readCurrentProjectFromServer() {
+  const payload = await apiJson("/api/projects/current");
+  return payload?.exists && payload.project ? payload.project : null;
+}
+
+async function readProjectArchives() {
+  const payload = await apiJson("/api/projects");
+  return Array.isArray(payload?.projects) ? payload.projects : [];
+}
+
+async function readProjectArchive(projectId) {
+  const payload = await apiJson(`/api/projects/${encodeURIComponent(projectId)}`);
+  return payload?.project || null;
+}
+
+async function writeProjectArchive(record, { makeCurrent = true } = {}) {
+  const payload = await apiJson("/api/projects/archive", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ...record, makeCurrent }),
+  });
+  return payload?.project || record;
+}
+
+async function removeProjectArchive(projectId) {
+  await apiJson(`/api/projects/${encodeURIComponent(projectId)}`, { method: "DELETE" });
+}
+
+async function backupBrowserPersistenceToServer() {
+  if (sessionStorage.getItem(BROWSER_BACKUP_SESSION_KEY) === "1") return;
+  const localSnapshot = {};
+  try {
+    localSnapshot[STORAGE_KEY] = localStorage.getItem(STORAGE_KEY);
+  } catch (error) {
+    localSnapshot.error = error?.message || String(error);
+  }
+  let legacyProjects = [];
+  let indexedDbError = "";
+  try {
+    legacyProjects = await readLegacyProjectArchives();
+  } catch (error) {
+    indexedDbError = error?.message || String(error);
+  }
+  try {
+    await apiJson("/api/projects/browser-backup", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        origin: window.location.origin,
+        localStorage: localSnapshot,
+        indexedDB: {
+          dbName: PROJECT_DB_NAME,
+          storeName: PROJECT_STORE_NAME,
+          projects: legacyProjects,
+          error: indexedDbError,
+        },
+      }),
+    });
+    sessionStorage.setItem(BROWSER_BACKUP_SESSION_KEY, "1");
+  } catch (error) {
+    console.warn("备份浏览器项目存储失败", error);
+  }
+}
+
+async function migrateLegacyProjectArchivesToServer() {
+  const serverRecords = await readProjectArchives().catch(() => []);
+  if (serverRecords.length) return 0;
+  const legacyRecords = await readLegacyProjectArchives().catch(() => []);
+  if (!legacyRecords.length) return 0;
+  let migrated = 0;
+  for (const record of legacyRecords) {
+    if (!record?.project) continue;
+    await writeProjectArchive(record, { makeCurrent: false });
+    migrated += 1;
+  }
+  return migrated;
+}
+
+function projectDisplayName() {
+  const canvasName = els.canvasTitle.value.trim();
+  if (canvasName && canvasName !== "无限节点画板") return canvasName;
+  return els.overviewTitle?.textContent?.trim() || "未命名服装项目";
+}
+
+function projectArchiveRecord() {
+  const snapshot = serializeState();
+  const preview = generatedHistoryEntries()[0]?.url || "";
+  const context = getSkuContext();
+  return {
+    id: state.projectId,
+    name: projectDisplayName(),
+    createdAt: state.projectCreatedAt,
+    updatedAt: new Date().toISOString(),
+    platform: context.platform,
+    category: context.category,
+    style: context.style,
+    taskCount: state.items.length,
+    generatedCount: generatedItems().length,
+    approvedCount: approvedItems().length,
+    previewUrl: preview,
+    project: snapshot,
+  };
+}
+
+async function archiveCurrentProject({ notify = true } = {}) {
+  try {
+    const record = await writeProjectArchive(projectArchiveRecord());
+    if (notify) {
+      showRunToast("当前项目已归档", [`${record.name} · ${record.generatedCount}/${record.taskCount} 已生成`]);
+    }
+    if (state.railTool === "projects") void refreshProjectRailPanel();
+    return record;
+  } catch (error) {
+    showRunToast("项目归档失败", [error?.message || "本地项目文件不可用。"]);
+    return null;
+  }
+}
+
+async function openArchivedProject(projectId) {
+  try {
+    const target = await readProjectArchive(projectId);
+    if (!target?.project) throw new Error("没有找到该历史项目。");
+    await archiveCurrentProject({ notify: false });
+    applySavedState(target.project);
+    state.railTool = "projects";
+    await saveState({ immediate: true });
+    render();
+    showRunToast("已切换项目", [target.name || "历史项目"]);
+  } catch (error) {
+    showRunToast("打开历史项目失败", [error?.message || "项目数据无法读取。"]);
+  }
+}
+
+function resetProjectStateForNewProject() {
+  state.projectId = createProjectId();
+  state.projectCreatedAt = new Date().toISOString();
+  state.zoom = DEFAULT_CANVAS_ZOOM;
+  state.panX = 24;
+  state.panY = 24;
+  state.selectedNodeId = "sku_strategy";
+  state.selectedNodeIds = ["sku_strategy"];
+  state.selectedId = null;
+  state.deliveryPurposes = [...defaultDeliveryPurposes];
+  state.uploadedImage = "";
+  state.skus = [createSkuRecord(DEFAULT_SKU_ID, { label: "SKU 1" })];
+  state.activeSkuId = DEFAULT_SKU_ID;
+  state.skuCounter = 2;
+  state.referenceAssets = createEmptyReferenceAssets();
+  state.assetLibrary = createEmptyAssetLibrary();
+  state.items = [];
+  state.nodes = structuredClone(defaultNodes);
+  state.extraConnections = [];
+  state.nodeCounter = 1;
+  state.pendingAddPosition = null;
+  state.pendingAddSource = null;
+  state.tempConnection = null;
+  state.lightbox = { images: [], index: 0, itemUid: null };
+  state.batch = { running: false, current: 0, total: 0, success: 0, failed: 0, message: "", exporting: false };
+  state.queuePanelOpen = false;
+  state.batchReview = { open: false, selectedUids: [] };
+  state.compare = { itemUid: null, leftIndex: 0, rightIndex: 1 };
+  state.assetPicker = { open: false, assetId: null };
+  state.rightPanelCollapsed = false;
+  els.canvasTitle.value = "无限节点画板";
+  document.title = "无限节点画板 - 服装电商视觉上架 Demo";
+  createDefaultPlan();
+}
+
+async function createNewProject() {
+  const confirmed = window.confirm("当前项目会先归档，然后创建一张新的画布。是否继续？");
+  if (!confirmed) return;
+  const archived = await archiveCurrentProject({ notify: false });
+  if (!archived) return;
+  resetProjectStateForNewProject();
+  await saveState({ immediate: true });
+  state.railTool = "projects";
+  render();
+  showRunToast("已创建新项目", ["旧项目已归档，新画布不会自动吸入 outputs 里的旧图片。"]);
+}
+
+async function deleteArchivedProject(projectId) {
+  const target = await readProjectArchive(projectId).catch(() => null);
+  const confirmed = window.confirm(`删除历史项目“${target?.name || "未命名项目"}”？此操作不会删除当前画布。`);
+  if (!confirmed) return;
+  try {
+    await removeProjectArchive(projectId);
+    await refreshProjectRailPanel();
+    showRunToast("历史项目已删除");
+  } catch (error) {
+    showRunToast("删除历史项目失败", [error?.message || "请稍后重试。"]);
   }
 }
 
 function applySavedState(saved) {
   if (!saved || typeof saved !== "object") return false;
+  state.projectId = typeof saved.projectId === "string" && saved.projectId
+    ? saved.projectId
+    : createProjectId();
+  state.projectCreatedAt = typeof saved.projectCreatedAt === "string" && saved.projectCreatedAt
+    ? saved.projectCreatedAt
+    : new Date().toISOString();
   if (saved.sku) {
     els.platform.value = saved.sku.platform || els.platform.value;
     els.category.value = saved.sku.category || els.category.value;
@@ -2354,6 +2741,7 @@ function sanitizeLoadedState() {
   pruneLegacyWorkflowNodes();
   ensureDefaultWorkflowNodes();
   ensureWorkflowReviewChainsForTaskNodes();
+  alignSupplementalNodesWithRiskNodes();
   expandWorkflowNodesForCurrentLayout();
   Object.values(state.nodes || {}).forEach((node) => {
     if (node?.role === "image_asset") normalizeImageAssetNode(node);
@@ -2382,17 +2770,21 @@ function sanitizeLoadedState() {
 }
 
 function loadSavedState() {
+  const saved = readLocalStorageProject();
+  return saved ? applySavedState(saved) : false;
+}
+
+function readLocalStorageProject() {
   try {
     const params = new URLSearchParams(window.location.search);
     if (params.has("reset")) {
-      localStorage.removeItem(STORAGE_KEY);
-      return false;
+      return null;
     }
     const raw = localStorage.getItem(STORAGE_KEY);
-    return raw ? applySavedState(JSON.parse(raw)) : false;
+    return raw ? JSON.parse(raw) : null;
   } catch (error) {
     console.warn("读取画布状态失败", error);
-    return false;
+    return null;
   }
 }
 
@@ -2896,7 +3288,10 @@ function fillNodeBody(nodeId, body) {
   }
   if (role === "tasks") {
     const nodeSkuId = node.skuId || DEFAULT_SKU_ID;
-    const skuItems = state.items.filter((item) => (item.skuId || DEFAULT_SKU_ID) === nodeSkuId);
+    const skuItems = state.items.filter((item) => (
+      (item.skuId || DEFAULT_SKU_ID) === nodeSkuId
+      && !isSupplementalItem(item)
+    ));
     const list = document.createElement("div");
     list.className = "task-pack-grid";
     const estimatedColumns = Math.max(1, Math.floor((Number(node.width) || defaultNodes.tasks.width) / 220));
@@ -3404,8 +3799,23 @@ function renderLinkedReturnRiskNode(nodeId, body) {
 
 function supplementalItemsForNode(nodeId) {
   const riskNodeId = resolveSupplementalRiskSourceForNode(nodeId);
-  if (!riskNodeId) return [];
-  return state.items.filter((item) => item.sourceRiskNodeId === riskNodeId);
+  if (riskNodeId) {
+    const exactItems = state.items.filter((item) => item.sourceRiskNodeId === riskNodeId);
+    if (exactItems.length) return exactItems;
+  }
+  const node = state.nodes?.[nodeId];
+  const skuId = node?.skuId || (riskNodeId ? resolveWorkflowSourceForNode(riskNodeId).skuId : DEFAULT_SKU_ID);
+  const hasExactSibling = Object.entries(state.nodes || {}).some(([siblingId, sibling]) => {
+    if (siblingId === nodeId || sibling?.role !== "supplemental_tasks") return false;
+    if ((sibling.skuId || DEFAULT_SKU_ID) !== (skuId || DEFAULT_SKU_ID)) return false;
+    const siblingRiskNodeId = resolveSupplementalRiskSourceForNode(siblingId);
+    return Boolean(siblingRiskNodeId && state.items.some((item) => item.sourceRiskNodeId === siblingRiskNodeId));
+  });
+  if (hasExactSibling) return [];
+  return state.items.filter((item) => (
+    isSupplementalItem(item)
+    && (item.skuId || DEFAULT_SKU_ID) === (skuId || DEFAULT_SKU_ID)
+  ));
 }
 
 function renderSupplementalTasksNode(nodeId, body) {
@@ -4210,8 +4620,10 @@ async function requestCandidateImage(item) {
   const skuId = item.skuId || DEFAULT_SKU_ID;
   const requestBody = {
     prompt: item.prompt,
+    projectId: state.projectId,
     task: {
       uid: item.uid,
+      projectId: state.projectId,
       label: item.label,
       type: item.type,
       aspectRatio: item.aspectRatio || "1:1",
@@ -4338,21 +4750,470 @@ function applyRecoveredImageToItem(item, payload) {
   return true;
 }
 
-async function recoverMissingLocalCandidateImages() {
-  const recoverableStatuses = new Set(["generated", "approved", "failed", "generating"]);
-  const queue = state.items.filter((item) => {
-    if (latestCandidate(item)?.url) return false;
-    return recoverableStatuses.has(item.status) || Boolean(item.selectedImage) || Boolean(item.error);
-  });
-  if (!queue.length) return 0;
+async function recoverMissingLocalCandidateImages(options = {}) {
+  const allowCreateMissingTasks = Boolean(options.allowCreateMissingTasks);
+  const allowRegroup = Boolean(options.allowRegroup);
+  const notify = Boolean(options.notify);
+  const localIndex = await loadLocalGeneratedImageIndex();
+  const byUid = new Map(localIndex.map((entry) => [entry?.task?.uid || entry?.taskUid || "", entry]).filter(([uid]) => uid));
+  const regrouped = allowRegroup ? applyRecoveredTaskColumnGrouping(localIndex, { allowCreateMissingTasks }) : false;
+  const queue = state.items.filter((item) => !latestCandidate(item)?.url);
+  const shouldHydrateMissing = allowCreateMissingTasks && !state.items.some((item) => latestCandidate(item)?.url);
 
   let recovered = 0;
   for (const item of queue) {
-    const payload = await recoverGeneratedImageFromDisk(item).catch(() => null);
+    const payload = byUid.get(item.uid) || (allowCreateMissingTasks ? await recoverGeneratedImageFromDisk(item).catch(() => null) : null);
+    if (!allowCreateMissingTasks && !recoveredPayloadBelongsToCurrentProject(payload)) continue;
     if (applyRecoveredImageToItem(item, payload)) recovered += 1;
   }
-  if (recovered) render();
+  if (shouldHydrateMissing && localIndex.length) {
+    const existingUids = new Set(state.items.map((item) => item.uid));
+    localIndex.forEach((payload, index) => {
+      const uid = payload?.task?.uid || payload?.taskUid || "";
+      if (!uid || existingUids.has(uid)) return;
+      const item = createRecoveredItemFromPayload(payload, index, recoveredSkuIdFromPayload(payload, index));
+      if (!item) return;
+      state.items.push(item);
+      existingUids.add(uid);
+      if (applyRecoveredImageToItem(item, payload)) recovered += 1;
+    });
+  }
+  const hydratedRegrouped = allowRegroup ? applyRecoveredTaskColumnGrouping(localIndex, { allowCreateMissingTasks }) : false;
+  if (recovered || regrouped || hydratedRegrouped) {
+    saveState();
+    render();
+  }
+  if (notify) {
+    showRunToast(
+      recovered || regrouped || hydratedRegrouped ? "已从输出目录恢复" : "没有可恢复的新图片",
+      [`恢复候选图 ${recovered} 张。`],
+    );
+  }
   return recovered;
+}
+
+async function recoverOutputsFromFolder() {
+  const confirmed = window.confirm("将扫描 outputs/current 并恢复旧任务、旧候选图。可能会把历史输出重新分组到画布中，是否继续？");
+  if (!confirmed) return;
+  await recoverMissingLocalCandidateImages({
+    allowCreateMissingTasks: true,
+    allowRegroup: true,
+    notify: true,
+  });
+}
+
+async function loadLocalGeneratedImageIndex() {
+  try {
+    const response = await fetch("/api/generated-images?limit=120");
+    if (!response.ok) return [];
+    const payload = await response.json();
+    return Array.isArray(payload?.items) ? payload.items.filter((entry) => entry?.url || entry?.currentUrl) : [];
+  } catch {
+    return [];
+  }
+}
+
+function applyRecoveredTaskColumnGrouping(localIndex, options = {}) {
+  if (!Array.isArray(localIndex) || !localIndex.length) return false;
+  const allowCreateMissingTasks = Boolean(options.allowCreateMissingTasks);
+  ensureSkus();
+  const byUid = new Map(localIndex.map((payload, index) => [recoveredPayloadUid(payload), { payload, index }]).filter(([uid]) => uid));
+  const grouped = new Map();
+  let changed = false;
+
+  state.items.forEach((item) => {
+    const match = byUid.get(item.uid);
+    if (!match) return;
+    const { payload, index } = match;
+    const skuId = recoveredSkuIdFromPayload(payload, index);
+    if (!skuId) return;
+    ensureRecoveredSkuFromPayload(payload, skuId);
+    if ((item.skuId || DEFAULT_SKU_ID) !== skuId) {
+      item.skuId = skuId;
+      changed = true;
+    }
+    const task = payload?.task && typeof payload.task === "object" ? payload.task : {};
+    if (task.sourceTaskNodeId && item.sourceTaskNodeId !== task.sourceTaskNodeId) {
+      item.sourceTaskNodeId = task.sourceTaskNodeId;
+      changed = true;
+    }
+    if (task.sourceRiskNodeId && item.sourceRiskNodeId !== task.sourceRiskNodeId) {
+      item.sourceRiskNodeId = task.sourceRiskNodeId;
+      changed = true;
+    }
+    if (task.role && item.role !== task.role) {
+      item.role = task.role;
+      changed = true;
+    }
+    const groupKey = recoveredTaskColumnKey(payload, skuId);
+    if (!grouped.has(groupKey)) grouped.set(groupKey, { skuId, payloads: [] });
+    grouped.get(groupKey).payloads.push(payload);
+  });
+
+  if (allowCreateMissingTasks) {
+    localIndex.forEach((payload, index) => {
+      const uid = recoveredPayloadUid(payload);
+      if (!uid || state.items.some((item) => item.uid === uid)) return;
+      const skuId = recoveredSkuIdFromPayload(payload, index);
+      if (!skuId) return;
+      ensureRecoveredSkuFromPayload(payload, skuId);
+      const item = createRecoveredItemFromPayload(payload, index, skuId);
+      if (!item) return;
+      state.items.push(item);
+      applyRecoveredImageToItem(item, payload);
+      const groupKey = recoveredTaskColumnKey(payload, skuId);
+      if (!grouped.has(groupKey)) grouped.set(groupKey, { skuId, payloads: [] });
+      grouped.get(groupKey).payloads.push(payload);
+      changed = true;
+    });
+  }
+
+  Array.from(grouped.values()).forEach((group, index) => {
+    if (ensureRecoveredTaskNodeForGroup(group.skuId, group.payloads, index)) changed = true;
+  });
+
+  if (pruneDuplicateRecoveredSupplementalItems(new Set(localIndex.map(recoveredPayloadUid).filter(Boolean)))) changed = true;
+  if (pruneEmptySupplementalNodesAfterRecovery()) changed = true;
+  if (pruneDuplicateSupplementalNodesAfterRecovery()) changed = true;
+  if (pruneEmptyTaskNodesAfterRecovery()) changed = true;
+  if (pruneRecoveredOnlyDownstreamNodes()) changed = true;
+  state.skuCounter = Math.max(Number(state.skuCounter) || 2, nextSkuCounterFromSkus());
+  return changed;
+}
+
+function recoveredPayloadUid(payload) {
+  return payload?.task?.uid || payload?.taskUid || "";
+}
+
+function recoveredPayloadProjectId(payload) {
+  return payload?.projectId || payload?.task?.projectId || payload?.project?.projectId || "";
+}
+
+function recoveredPayloadBelongsToCurrentProject(payload) {
+  const projectId = recoveredPayloadProjectId(payload);
+  return Boolean(projectId && projectId === state.projectId);
+}
+
+function recoveredSkuIdFromPayload(payload, index = 0) {
+  const uid = recoveredPayloadUid(payload);
+  const prefixed = String(uid).match(/^(sku_\d+)_/)?.[1];
+  if (prefixed) return prefixed;
+  const sourceTaskNodeId = payload?.task?.sourceTaskNodeId;
+  if (sourceTaskNodeId) return `recovered_${safeFileName(sourceTaskNodeId).toLowerCase()}`;
+  const platform = payload?.sku?.platformKey || "platform";
+  const category = payload?.sku?.categoryKey || "category";
+  const purpose = recoveredDeliveryPurposeId(payload) || "listing";
+  return `recovered_${safeFileName(`${platform}_${category}_${purpose}`).toLowerCase()}`;
+}
+
+function recoveredTaskColumnKey(payload, skuId) {
+  return payload?.task?.sourceTaskNodeId || skuId || DEFAULT_SKU_ID;
+}
+
+function recoveredDeliveryPurposeId(payload) {
+  const task = payload?.task && typeof payload.task === "object" ? payload.task : {};
+  if (task.deliveryPurposeId) return task.deliveryPurposeId;
+  const byLabel = deliveryPurposeDefinitions.find((purpose) => purpose.label === task.deliveryPurpose || purpose.label === task.deliveryPurposeLabel);
+  if (byLabel) return byLabel.id;
+  const platformKey = payload?.sku?.platformKey;
+  if (platformKey === "taobao") return "taobao_listing";
+  if (platformKey === "xiaohongshu") return "xiaohongshu_seed";
+  if (platformKey === "douyin") return "douyin_listing";
+  return defaultDeliveryPurposes[0];
+}
+
+function ensureRecoveredSkuFromPayload(payload, skuId) {
+  if (!skuId) return null;
+  ensureSkus();
+  const skuPayload = payload?.sku && typeof payload.sku === "object" ? payload.sku : {};
+  const purposeId = recoveredDeliveryPurposeId(payload);
+  const platformKey = skuPayload.platformKey || "douyin";
+  const categoryKey = skuPayload.categoryKey || "dress";
+  const styleKey = skuPayload.styleKey || "commute";
+  const existing = state.skus.find((sku) => sku.id === skuId);
+  const uidSuffix = skuId.match(/\d+$/)?.[0];
+  const labelBase = payload?.task?.deliveryPurpose && payload.task.deliveryPurpose !== "风险补图"
+    ? payload.task.deliveryPurpose
+    : `${skuPayload.platform || platformNames[platformKey] || platformKey}任务`;
+  const overrides = {
+    label: uidSuffix ? `${labelBase} ${uidSuffix}` : labelBase,
+    platform: platformNames[platformKey] ? platformKey : "custom",
+    category: categoryNames[categoryKey] ? categoryKey : "custom",
+    customCategory: categoryNames[categoryKey] ? "" : (skuPayload.category || categoryKey),
+    style: styleNames[styleKey] ? styleKey : "custom",
+    customStyle: styleNames[styleKey] ? "" : (skuPayload.style || styleKey),
+    sellingPoints: skuPayload.sellingPoints || "显瘦、垂感",
+    deliveryPurposes: [purposeId],
+    garment: getReferenceImageForSku(DEFAULT_SKU_ID, "garment"),
+    garmentFileName: state.referenceAssets?.garment?.fileName || "",
+    model: getReferenceImageForSku(DEFAULT_SKU_ID, "model"),
+    modelFileName: state.referenceAssets?.model?.fileName || "",
+  };
+  if (!existing) {
+    state.skus.push(createSkuRecord(skuId, overrides));
+    return state.skus.at(-1);
+  }
+  existing.label ||= overrides.label;
+  existing.platform ||= overrides.platform;
+  existing.category ||= overrides.category;
+  existing.style ||= overrides.style;
+  if (!Array.isArray(existing.deliveryPurposes) || !existing.deliveryPurposes.length) {
+    existing.deliveryPurposes = overrides.deliveryPurposes;
+  }
+  if (!existing.sellingPoints) existing.sellingPoints = overrides.sellingPoints;
+  return existing;
+}
+
+function ensureRecoveredTaskNodeForGroup(skuId, payloads, order = 0) {
+  if (!skuId || !Array.isArray(payloads) || !payloads.length) return false;
+  const preferredNodeId = payloads.find((payload) => payload?.task?.sourceTaskNodeId)?.task?.sourceTaskNodeId || "";
+  const existingEntry = Object.entries(state.nodes || {}).find(([, node]) => node?.role === "tasks" && (node.skuId || DEFAULT_SKU_ID) === skuId);
+  const nodeId = existingEntry?.[0] || (preferredNodeId && !state.nodes[preferredNodeId] ? preferredNodeId : `tasks_${state.nodeCounter++}`);
+  const anchor = state.nodes.tasks || defaultNodes.tasks;
+  const node = state.nodes[nodeId] || {};
+  const sku = getSku(skuId);
+  const x = Number(node.x);
+  const y = Number(node.y);
+  state.nodes[nodeId] = {
+    ...node,
+    role: "tasks",
+    recoveredOnly: Boolean(node.recoveredOnly || !existingEntry || String(skuId).startsWith("recovered_")),
+    skuId,
+    title: node.title || `生图任务 · ${sku.label || skuId}`,
+    type: node.type || "任务",
+    x: Number.isFinite(x) ? x : (anchor.x || defaultNodes.tasks.x),
+    y: Number.isFinite(y) ? y : (anchor.y || defaultNodes.tasks.y) + (order + 1) * ((anchor.height || defaultNodes.tasks.height) + 90),
+    width: Math.max(Number(node.width) || 0, defaultNodes.tasks.width),
+    height: Math.max(Number(node.height) || 0, defaultNodes.tasks.height),
+    scale: Number(node.scale) || 100,
+    notes: node.notes || `${sku.label || "平台任务"}的本地恢复图片任务列。`,
+  };
+  bumpNodeCounterForRecoveredNode(nodeId);
+  ensureWorkflowConnection("sku_strategy", nodeId);
+  return !existingEntry || preferredNodeId === nodeId;
+}
+
+function bumpNodeCounterForRecoveredNode(nodeId) {
+  const suffix = String(nodeId || "").match(/_(\d+)$/)?.[1];
+  const next = Number(suffix) + 1;
+  if (Number.isFinite(next)) state.nodeCounter = Math.max(Number(state.nodeCounter) || 1, next);
+}
+
+function supplementalDedupKey(item) {
+  if (!isSupplementalItem(item)) return "";
+  return [
+    item.skuId || DEFAULT_SKU_ID,
+    item.sourceTaskNodeId || "",
+    item.supplementKind || item.baseTaskId || item.taskId || "",
+    item.aspectRatio || "",
+  ].join("|");
+}
+
+function pruneDuplicateRecoveredSupplementalItems(preferredUids = new Set()) {
+  const bestByKey = new Map();
+  state.items.forEach((item, index) => {
+    const key = supplementalDedupKey(item);
+    if (!key) return;
+    const score = (preferredUids.has(item.uid) ? 100 : 0) + (latestCandidate(item)?.url ? 10 : 0) + index / 10000;
+    const current = bestByKey.get(key);
+    if (!current || score > current.score) bestByKey.set(key, { item, score });
+  });
+  const keep = new Set(Array.from(bestByKey.values()).map((entry) => entry.item.uid));
+  const before = state.items.length;
+  state.items = state.items.filter((item) => {
+    const key = supplementalDedupKey(item);
+    return !key || keep.has(item.uid);
+  });
+  if (state.selectedId && !state.items.some((item) => item.uid === state.selectedId)) {
+    state.selectedId = state.items[0]?.uid || null;
+  }
+  return state.items.length !== before;
+}
+
+function pruneEmptySupplementalNodesAfterRecovery() {
+  const supplementalEntries = Object.entries(state.nodes || {}).filter(([, node]) => node?.role === "supplemental_tasks");
+  const exactCounts = new Map(supplementalEntries.map(([nodeId]) => {
+    const riskNodeId = resolveSupplementalRiskSourceForNode(nodeId);
+    const count = riskNodeId ? state.items.filter((item) => item.sourceRiskNodeId === riskNodeId).length : 0;
+    return [nodeId, count];
+  }));
+  const seenRiskNodeIds = new Set();
+  const duplicateRiskNodes = [];
+  supplementalEntries.forEach(([nodeId]) => {
+    const riskNodeId = resolveSupplementalRiskSourceForNode(nodeId);
+    if (!riskNodeId) return;
+    if (seenRiskNodeIds.has(riskNodeId)) duplicateRiskNodes.push(nodeId);
+    else seenRiskNodeIds.add(riskNodeId);
+  });
+  const hasExactBySku = new Map();
+  supplementalEntries.forEach(([nodeId, node]) => {
+    const skuId = node.skuId || DEFAULT_SKU_ID;
+    if ((exactCounts.get(nodeId) || 0) > 0) hasExactBySku.set(skuId, true);
+  });
+  const removable = [...new Set([
+    ...duplicateRiskNodes,
+    ...supplementalEntries
+    .filter(([nodeId, node]) => (exactCounts.get(nodeId) || 0) === 0 && hasExactBySku.get(node.skuId || DEFAULT_SKU_ID))
+    .map(([nodeId]) => nodeId),
+  ])];
+  if (!removable.length) return false;
+  removable.forEach((nodeId) => delete state.nodes[nodeId]);
+  state.extraConnections = (Array.isArray(state.extraConnections) ? state.extraConnections : [])
+    .filter(([from, to]) => !removable.includes(from) && !removable.includes(to));
+  state.selectedNodeIds = state.selectedNodeIds.filter((nodeId) => state.nodes[nodeId]);
+  if (state.selectedNodeId && removable.includes(state.selectedNodeId)) {
+    state.selectedNodeId = state.selectedNodeIds[0] || null;
+  }
+  return true;
+}
+
+function pruneDuplicateSupplementalNodesAfterRecovery() {
+  const seen = new Set();
+  const removable = [];
+  Object.entries(state.nodes || {}).forEach(([nodeId, node]) => {
+    if (node?.role !== "supplemental_tasks") return;
+    const itemKey = supplementalItemsForNode(nodeId).map((item) => item.uid).sort().join("|");
+    if (!itemKey) return;
+    if (seen.has(itemKey)) removable.push(nodeId);
+    else seen.add(itemKey);
+  });
+  if (!removable.length) return false;
+  removable.forEach((nodeId) => delete state.nodes[nodeId]);
+  state.extraConnections = (Array.isArray(state.extraConnections) ? state.extraConnections : [])
+    .filter(([from, to]) => !removable.includes(from) && !removable.includes(to));
+  state.selectedNodeIds = state.selectedNodeIds.filter((nodeId) => state.nodes[nodeId]);
+  if (state.selectedNodeId && removable.includes(state.selectedNodeId)) {
+    state.selectedNodeId = state.selectedNodeIds[0] || null;
+  }
+  return true;
+}
+
+function pruneEmptyTaskNodesAfterRecovery() {
+  const taskNodeIds = Object.entries(state.nodes || {})
+    .filter(([, node]) => node?.role === "tasks")
+    .map(([nodeId]) => nodeId);
+  if (taskNodeIds.length <= 1) return false;
+  const removable = taskNodeIds.filter((nodeId) => {
+    const skuId = state.nodes[nodeId]?.skuId || DEFAULT_SKU_ID;
+    return !state.items.some((item) => (
+      (item.skuId || DEFAULT_SKU_ID) === skuId
+      && !isSupplementalItem(item)
+    ));
+  });
+  if (!removable.length) return false;
+  removable.forEach((nodeId) => delete state.nodes[nodeId]);
+  state.extraConnections = (Array.isArray(state.extraConnections) ? state.extraConnections : [])
+    .filter(([from, to]) => !removable.includes(from) && !removable.includes(to));
+  state.selectedNodeIds = state.selectedNodeIds.filter((nodeId) => state.nodes[nodeId]);
+  if (!state.selectedNodeId || removable.includes(state.selectedNodeId)) {
+    state.selectedNodeId = state.selectedNodeIds[0] || taskNodeIds.find((nodeId) => state.nodes[nodeId]) || null;
+  }
+  return true;
+}
+
+function sourceTaskNodeForWorkflowNode(nodeId) {
+  const source = resolveWorkflowSourceForNode(nodeId);
+  const sourceNode = source?.sourceNodeId ? state.nodes[source.sourceNodeId] : null;
+  return sourceNode?.role === "tasks" ? sourceNode : null;
+}
+
+function taskNodeHasRegularItems(taskNode) {
+  if (!taskNode || taskNode.role !== "tasks") return false;
+  const skuId = taskNode.skuId || DEFAULT_SKU_ID;
+  return state.items.some((item) => (
+    (item.skuId || DEFAULT_SKU_ID) === skuId
+    && !isSupplementalItem(item)
+  ));
+}
+
+function pruneRecoveredOnlyDownstreamNodes() {
+  const removable = [];
+  Object.entries(state.nodes || {}).forEach(([nodeId, node]) => {
+    if (!["copywriting", "return_risk", "supplemental_tasks"].includes(node?.role)) return;
+    if (["copywriting", "return_risk", "supplemental_tasks"].includes(nodeId)) return;
+    const sourceNode = sourceTaskNodeForWorkflowNode(nodeId);
+    const sourceMissing = !sourceNode;
+    const sourceRecoveredOnly = Boolean(sourceNode?.recoveredOnly);
+    const sourceHasNoRegularItems = Boolean(sourceNode && !taskNodeHasRegularItems(sourceNode));
+    if (node.role === "copywriting") {
+      if ((sourceRecoveredOnly || sourceMissing || sourceHasNoRegularItems) && !node.copyData) removable.push(nodeId);
+      return;
+    }
+    if (node.role === "return_risk") {
+      if ((sourceRecoveredOnly || sourceMissing || sourceHasNoRegularItems) && !node.riskData) removable.push(nodeId);
+      return;
+    }
+    const hasExactItems = supplementalItemsForNode(nodeId).length > 0;
+    if ((sourceRecoveredOnly || sourceMissing || sourceHasNoRegularItems) && !hasExactItems) removable.push(nodeId);
+  });
+  if (!removable.length) return false;
+  const removableSet = new Set(removable);
+  removable.forEach((nodeId) => delete state.nodes[nodeId]);
+  state.extraConnections = (Array.isArray(state.extraConnections) ? state.extraConnections : [])
+    .filter(([from, to]) => !removableSet.has(from) && !removableSet.has(to));
+  state.selectedNodeIds = state.selectedNodeIds.filter((nodeId) => state.nodes[nodeId]);
+  if (state.selectedNodeId && removableSet.has(state.selectedNodeId)) {
+    state.selectedNodeId = state.selectedNodeIds[0] || null;
+  }
+  return true;
+}
+
+function createRecoveredItemFromPayload(payload, index = 0, skuId = DEFAULT_SKU_ID) {
+  const task = payload?.task && typeof payload.task === "object" ? payload.task : {};
+  const uid = task.uid || payload?.taskUid || "";
+  if (!uid) return null;
+  const aspectRatio = task.aspectRatio || payload.requestedAspectRatio || "1:1";
+  const baseTaskId = normalizeRecoveredBaseTaskId(task.baseTaskId || task.taskId || task.id || uid);
+  const definition = taskDefinitionById(baseTaskId) || {};
+  return {
+    uid,
+    skuId: skuId || DEFAULT_SKU_ID,
+    taskId: task.id || task.taskId || `${baseTaskId}_${aspectKey(aspectRatio)}`,
+    baseTaskId,
+    label: task.label || definition.label || recoveredTaskLabel(baseTaskId),
+    type: task.type || definition.type || (task.role === "supplemental" ? "supplemental_image" : "recovered_image"),
+    purpose: task.purpose || definition.purpose || "从本地 outputs/current 恢复的生成结果。",
+    aspectRatio,
+    deliveryPurposeId: task.deliveryPurposeId || "",
+    deliveryPurposeLabel: task.deliveryPurpose || task.deliveryPurposeLabel || "本地恢复",
+    scale: 100,
+    version: Number(task.version) || 1,
+    status: "planned",
+    prompt: task.prompt || "",
+    promptEdited: Boolean(task.promptEdited),
+    candidates: [],
+    selectedImage: "",
+    qualityChecks: createEmptyQualityChecks(),
+    error: "",
+    log: [{
+      title: "已从本地输出目录恢复任务",
+      body: payload.currentFilePath || payload.filePath || "outputs/current",
+    }],
+    role: task.role || (uid.includes("_supplement_") ? "supplemental" : ""),
+    sourceRiskNodeId: task.sourceRiskNodeId || "",
+    sourceTaskNodeId: task.sourceTaskNodeId || "",
+    supplementKind: task.supplementKind || "",
+    riskPoint: task.riskPoint || "",
+    riskAction: task.riskAction || "",
+    recoveredAt: new Date().toISOString(),
+    recoveredSourcePath: payload.currentFilePath || payload.filePath || "",
+    recoveredOrder: index,
+  };
+}
+
+function normalizeRecoveredBaseTaskId(value) {
+  const raw = String(value || "");
+  if (raw.includes("supplement_size_fit")) return "supplement_size_fit";
+  if (raw.includes("supplement_fabric_detail")) return "supplement_fabric_detail";
+  if (raw.includes("supplement_side_back_fit")) return "supplement_side_back_fit";
+  const known = ["detail_long", "xhs_note", "main", "cover", "clean", "model", "scene", "detail", "module"];
+  const matched = known.find((id) => raw === id || raw.includes(`_${id}_`) || raw.endsWith(`_${id}`));
+  if (matched) return matched;
+  return "main";
+}
+
+function recoveredTaskLabel(baseTaskId) {
+  return taskDefinitionById(baseTaskId)?.label || "恢复图片";
 }
 
 function videoStatusLabel(status) {
@@ -4846,6 +5707,8 @@ function openRailTool(tool) {
 function closeRailToolPanel() {
   state.railTool = null;
   els.railToolPanel.classList.add("hidden");
+  els.railAddButton.classList.add("active");
+  els.railProjectsButton.classList.remove("active");
   els.railAssetsButton.classList.remove("active");
   els.railHistoryButton.classList.remove("active");
 }
@@ -4855,14 +5718,117 @@ function renderRailToolPanel() {
     closeRailToolPanel();
     return;
   }
+  const toolConfig = {
+    projects: { eyebrow: "Projects", title: "项目" },
+    assets: { eyebrow: "Assets", title: "素材库" },
+    history: { eyebrow: "History", title: "生成历史" },
+  }[state.railTool] || { eyebrow: "Tools", title: "工具" };
+  const isProjects = state.railTool === "projects";
   const isAssets = state.railTool === "assets";
-  els.railToolEyebrow.textContent = isAssets ? "Assets" : "History";
-  els.railToolTitle.textContent = isAssets ? "素材库" : "生成历史";
+  els.railAddButton.classList.remove("active");
+  els.railToolEyebrow.textContent = toolConfig.eyebrow;
+  els.railToolTitle.textContent = toolConfig.title;
+  els.railProjectsButton.classList.toggle("active", isProjects);
   els.railAssetsButton.classList.toggle("active", isAssets);
-  els.railHistoryButton.classList.toggle("active", !isAssets);
+  els.railHistoryButton.classList.toggle("active", state.railTool === "history");
+  if (isProjects) {
+    els.railToolBody.innerHTML = `<div class="tool-empty"><strong>正在读取项目</strong><span>当前画布仍会继续自动保存。</span></div>`;
+    els.railToolPanel.classList.remove("hidden");
+    void refreshProjectRailPanel();
+    return;
+  }
   els.railToolBody.innerHTML = isAssets ? renderAssetLibraryMarkup() : renderHistoryMarkup();
   bindRailToolPanelEvents();
   els.railToolPanel.classList.remove("hidden");
+}
+
+function formatProjectTime(value) {
+  if (!value) return "未记录时间";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "未记录时间";
+  return new Intl.DateTimeFormat("zh-CN", {
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(date);
+}
+
+function renderProjectRailMarkup(records) {
+  const currentArchive = records.find((record) => record.id === state.projectId);
+  const historical = records.filter((record) => record.id !== state.projectId);
+  const currentPreview = generatedHistoryEntries()[0]?.url || "";
+  return `
+    <section class="current-project-block">
+      <div class="project-section-label">
+        <span>当前项目</span>
+        <em>自动保存中</em>
+      </div>
+      <article class="project-card current">
+        ${currentPreview
+          ? `<div class="project-preview"><img src="${escapeHtml(currentPreview)}" alt="${escapeHtml(projectDisplayName())}" /></div>`
+          : `<div class="project-preview empty"><span>暂无生成预览</span></div>`}
+        <div class="project-card-body">
+          <strong>${escapeHtml(projectDisplayName())}</strong>
+          <span>${escapeHtml(getSkuContext().platform)} · ${escapeHtml(getSkuContext().category)} · ${escapeHtml(getSkuContext().style)}</span>
+          <small>${generatedItems().length}/${state.items.length} 已生成 · ${approvedItems().length} 已通过</small>
+          <small>${currentArchive ? `最近归档 ${formatProjectTime(currentArchive.updatedAt)}` : "尚未归档到历史项目"}</small>
+        </div>
+        <div class="project-card-actions">
+          <button type="button" data-project-archive>归档当前版本</button>
+          <button type="button" data-project-new>新建项目</button>
+          <button type="button" data-project-recover-outputs>从输出目录恢复</button>
+        </div>
+      </article>
+    </section>
+    <section class="historical-project-block">
+      <div class="project-section-label">
+        <span>历史项目</span>
+        <em>${historical.length} 个</em>
+      </div>
+      ${historical.length
+        ? `<div class="project-history-list">
+          ${historical.map((record) => `
+            <article class="project-card historical">
+              ${record.previewUrl
+                ? `<div class="project-preview"><img src="${escapeHtml(record.previewUrl)}" alt="${escapeHtml(record.name || "历史项目")}" /></div>`
+                : `<div class="project-preview empty"><span>暂无预览</span></div>`}
+              <div class="project-card-body">
+                <strong>${escapeHtml(record.name || "未命名项目")}</strong>
+                <span>${escapeHtml(record.platform || "未设置平台")} · ${escapeHtml(record.category || "未设置品类")}</span>
+                <small>${Number(record.generatedCount) || 0}/${Number(record.taskCount) || 0} 已生成 · ${Number(record.approvedCount) || 0} 已通过</small>
+                <small>更新于 ${formatProjectTime(record.updatedAt)}</small>
+              </div>
+              <div class="project-card-actions">
+                <button type="button" data-project-open="${escapeHtml(record.id)}">打开</button>
+                <button type="button" class="danger" data-project-delete="${escapeHtml(record.id)}">删除</button>
+              </div>
+            </article>
+          `).join("")}
+        </div>`
+        : `<div class="tool-empty compact"><strong>暂无历史项目</strong><span>归档当前项目或新建项目后，旧项目会出现在这里。</span></div>`}
+    </section>
+  `;
+}
+
+let projectRailRenderVersion = 0;
+
+async function refreshProjectRailPanel() {
+  const renderVersion = ++projectRailRenderVersion;
+  try {
+    const records = await readProjectArchives();
+    if (renderVersion !== projectRailRenderVersion || state.railTool !== "projects") return;
+    els.railToolBody.innerHTML = renderProjectRailMarkup(records);
+    bindRailToolPanelEvents();
+  } catch (error) {
+    if (state.railTool !== "projects") return;
+    els.railToolBody.innerHTML = `
+      <div class="tool-empty">
+        <strong>项目历史不可用</strong>
+        <span>${escapeHtml(error?.message || "浏览器数据库打开失败。")}</span>
+      </div>
+    `;
+  }
 }
 
 async function openAssetPicker(assetId) {
@@ -5115,6 +6081,25 @@ function renderHistoryMarkup() {
 }
 
 function bindRailToolPanelEvents() {
+  els.railToolBody.querySelector("[data-project-archive]")?.addEventListener("click", () => {
+    void archiveCurrentProject();
+  });
+  els.railToolBody.querySelector("[data-project-new]")?.addEventListener("click", () => {
+    void createNewProject();
+  });
+  els.railToolBody.querySelector("[data-project-recover-outputs]")?.addEventListener("click", () => {
+    void recoverOutputsFromFolder();
+  });
+  els.railToolBody.querySelectorAll("[data-project-open]").forEach((button) => {
+    button.addEventListener("click", () => {
+      void openArchivedProject(button.dataset.projectOpen);
+    });
+  });
+  els.railToolBody.querySelectorAll("[data-project-delete]").forEach((button) => {
+    button.addEventListener("click", () => {
+      void deleteArchivedProject(button.dataset.projectDelete);
+    });
+  });
   els.railToolBody.querySelectorAll("[data-rail-preview-src]").forEach((button) => {
     button.addEventListener("click", () => {
       const item = state.items.find((candidateItem) => candidateItem.uid === button.dataset.railPreviewItem);
@@ -5633,6 +6618,7 @@ function render() {
   renderQualityPanel();
   renderExportTree();
   renderRailToolPanel();
+  renderBatchReview();
   renderShellLayout();
   renderStage();
   saveState();
@@ -5706,6 +6692,136 @@ function approveSelectedByQuality() {
   });
   state.selectedNodeId = "tasks";
   render();
+}
+
+function batchReviewItems() {
+  return generatedItems().sort((a, b) => {
+    const aTime = latestCandidate(a)?.createdAt || "";
+    const bTime = latestCandidate(b)?.createdAt || "";
+    return String(bTime).localeCompare(String(aTime));
+  });
+}
+
+function openBatchReview() {
+  const items = batchReviewItems();
+  if (!items.length) {
+    showRunToast("暂无可审图片", ["至少先完成一张图片生成。"]);
+    return;
+  }
+  state.batchReview.open = true;
+  state.batchReview.selectedUids = items
+    .filter((item) => item.status !== "approved")
+    .map((item) => item.uid);
+  renderBatchReview();
+}
+
+function closeBatchReview() {
+  state.batchReview.open = false;
+  state.batchReview.selectedUids = [];
+  els.batchReviewModal.classList.add("hidden");
+}
+
+function setBatchReviewSelection(mode) {
+  const items = batchReviewItems();
+  if (mode === "all") {
+    state.batchReview.selectedUids = items.map((item) => item.uid);
+  } else if (mode === "pending") {
+    state.batchReview.selectedUids = items
+      .filter((item) => item.status !== "approved")
+      .map((item) => item.uid);
+  } else {
+    state.batchReview.selectedUids = [];
+  }
+  renderBatchReview();
+}
+
+function updateBatchReviewSelectionUi() {
+  const items = batchReviewItems();
+  const selected = new Set(state.batchReview.selectedUids);
+  const pendingCount = items.filter((item) => item.status !== "approved").length;
+  els.batchReviewSummary.textContent = `${pendingCount} 张待审 · ${items.length} 张已生成`;
+  els.batchReviewSelection.textContent = `已选择 ${selected.size} 张`;
+  els.batchApproveButton.disabled = selected.size === 0;
+  els.batchApproveButton.textContent = selected.size ? `批量通过 ${selected.size} 张` : "批量通过";
+  els.batchReviewGrid.querySelectorAll("[data-batch-review-item]").forEach((input) => {
+    const isSelected = selected.has(input.dataset.batchReviewItem);
+    input.checked = isSelected;
+    input.closest(".batch-review-card")?.classList.toggle("selected", isSelected);
+  });
+}
+
+function renderBatchReview() {
+  if (!state.batchReview.open) {
+    els.batchReviewModal.classList.add("hidden");
+    return;
+  }
+  const items = batchReviewItems();
+  const availableUids = new Set(items.map((item) => item.uid));
+  state.batchReview.selectedUids = [...new Set(state.batchReview.selectedUids)]
+    .filter((uid) => availableUids.has(uid));
+  const selected = new Set(state.batchReview.selectedUids);
+  els.batchReviewGrid.innerHTML = items.map((item) => {
+    const candidate = latestCandidate(item);
+    const context = getSkuContext(item.skuId || DEFAULT_SKU_ID);
+    const stats = qualityCheckStats(item);
+    const isSelected = selected.has(item.uid);
+    const isApproved = item.status === "approved" && item.selectedImage === candidate?.url;
+    return `
+      <article class="batch-review-card ${isSelected ? "selected" : ""} ${isApproved ? "approved" : ""}">
+        <label class="batch-review-check" title="选择此图片">
+          <input type="checkbox" data-batch-review-item="${escapeHtml(item.uid)}" ${isSelected ? "checked" : ""} />
+          <span></span>
+        </label>
+        <button type="button" class="batch-review-image" data-batch-review-preview="${escapeHtml(item.uid)}">
+          <img src="${escapeHtml(candidate?.url || "")}" alt="${escapeHtml(item.label)}" />
+        </button>
+        <div class="batch-review-meta">
+          <div>
+            <strong>${escapeHtml(item.label)}</strong>
+            <span>${escapeHtml(context.platform)} · ${escapeHtml(item.aspectRatio || "1:1")} · v${candidate?.version || item.version}</span>
+          </div>
+          <em class="${isApproved ? "passed" : ""}">${isApproved ? "已通过" : `质检 ${stats.passed}/${stats.total}`}</em>
+        </div>
+      </article>
+    `;
+  }).join("");
+  els.batchReviewGrid.querySelectorAll("[data-batch-review-preview]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const item = state.items.find((entry) => entry.uid === button.dataset.batchReviewPreview);
+      const candidate = latestCandidate(item);
+      if (!candidate?.url) return;
+      openImageLightbox(candidate.url, `${item.label} · 最新候选图`, allCandidateImages(item));
+    });
+  });
+  updateBatchReviewSelectionUi();
+  els.batchReviewModal.classList.remove("hidden");
+}
+
+function approveBatchReviewSelection() {
+  const selected = new Set(state.batchReview.selectedUids);
+  const items = batchReviewItems().filter((item) => selected.has(item.uid));
+  let approvedCount = 0;
+  items.forEach((item) => {
+    const candidate = latestCandidate(item);
+    if (!candidate?.url) return;
+    const alreadyApproved = item.status === "approved" && item.selectedImage === candidate.url;
+    item.status = "approved";
+    item.selectedImage = candidate.url;
+    refreshComputedQualityChecks(item);
+    if (!alreadyApproved) {
+      item.log ||= [];
+      item.log.push({
+        title: `${item.label} v${candidate.version || item.version} 批量通过`,
+        body: "在一键审片中选为最终图，已加入最终图片包。",
+      });
+      approvedCount += 1;
+    }
+  });
+  state.batchReview.selectedUids = [];
+  render();
+  showRunToast("批量审片完成", [
+    approvedCount ? `${approvedCount} 张图片已加入最终图片包。` : "所选图片此前已经通过。",
+  ]);
 }
 
 async function generateSelectedImage() {
@@ -5945,13 +7061,19 @@ async function generateColumnImages(skuId) {
 
 async function generateSupplementalImagesForNode(nodeId) {
   const riskNodeId = resolveSupplementalRiskSourceForNode(nodeId);
-  if (!riskNodeId) return false;
   prepareBatchRun();
   const node = normalizeSupplementalTasksNode(state.nodes[nodeId]);
-  if (!supplementalItemsForNode(nodeId).length) {
+  await recoverMissingLocalCandidateImages();
+  if (!riskNodeId && !supplementalItemsForNode(nodeId).length) {
+    showRunToast("补图任务还没有上游风险节点", ["请先从退货风险提示节点生成补图任务，或者选择已有补图任务卡重试。"]);
+    render();
+    return false;
+  }
+  if (riskNodeId && !supplementalItemsForNode(nodeId).length) {
     upsertSupplementalItemsForRiskNode(riskNodeId);
   }
-  const inSupplement = (item) => item.sourceRiskNodeId === riskNodeId;
+  const itemUids = new Set(supplementalItemsForNode(nodeId).map((item) => item.uid));
+  const inSupplement = (item) => itemUids.has(item.uid);
   let queue = runnableItems().filter(inSupplement);
   const columnItems = state.items.filter(inSupplement);
   if (queue.length === 0 && columnItems.length > 0 && columnItems.every((item) => latestCandidate(item)?.url)) {
@@ -6568,7 +7690,8 @@ function downloadBlob(blob, filename) {
   URL.revokeObjectURL(url);
 }
 
-function saveProjectJson() {
+async function saveProjectJson() {
+  await archiveCurrentProject({ notify: false });
   const slug = getProjectSlug();
   const json = JSON.stringify(serializeProjectFile(), null, 2);
   downloadBlob(new Blob([json], { type: "application/json;charset=utf-8" }), `${slug}-project.json`);
@@ -6824,10 +7947,19 @@ function setupEvents() {
   els.railAddButton.addEventListener("click", (event) => {
     event.preventDefault();
     event.stopPropagation();
+    if (state.railTool) closeRailToolPanel();
     els.railAddZone.classList.toggle("open");
   });
   els.railAddZone.addEventListener("click", (event) => {
     event.stopPropagation();
+  });
+  els.railProjectsButton.addEventListener("click", (event) => {
+    event.stopPropagation();
+    if (state.railTool === "projects") {
+      closeRailToolPanel();
+    } else {
+      openRailTool("projects");
+    }
   });
   els.railAssetsButton.addEventListener("click", (event) => {
     event.stopPropagation();
@@ -6966,6 +8098,7 @@ function setupEvents() {
     render();
   });
   els.retryFailedButton.addEventListener("click", retryFailedImages);
+  els.batchReviewButton.addEventListener("click", openBatchReview);
   els.batchGenerateButton.addEventListener("click", generateAllImages);
   els.exportZipButton.addEventListener("click", exportCurrentPackage);
   els.saveProjectButton.addEventListener("click", saveProjectJson);
@@ -7016,8 +8149,28 @@ function setupEvents() {
   els.assetPickerModal.addEventListener("click", (event) => {
     if (event.target === els.assetPickerModal) closeAssetPicker();
   });
+  els.closeBatchReview.addEventListener("click", closeBatchReview);
+  els.batchReviewModal.addEventListener("click", (event) => {
+    if (event.target === els.batchReviewModal) closeBatchReview();
+  });
+  els.batchReviewGrid.addEventListener("change", (event) => {
+    const input = event.target.closest("[data-batch-review-item]");
+    if (!input) return;
+    const selected = new Set(state.batchReview.selectedUids);
+    if (input.checked) selected.add(input.dataset.batchReviewItem);
+    else selected.delete(input.dataset.batchReviewItem);
+    state.batchReview.selectedUids = [...selected];
+    updateBatchReviewSelectionUi();
+  });
+  els.selectPendingReview.addEventListener("click", () => setBatchReviewSelection("pending"));
+  els.selectAllReview.addEventListener("click", () => setBatchReviewSelection("all"));
+  els.clearBatchReview.addEventListener("click", () => setBatchReviewSelection("clear"));
+  els.batchApproveButton.addEventListener("click", approveBatchReviewSelection);
   ["click", "pointerdown", "dblclick"].forEach((eventName) => {
     els.assetPickerModal.querySelector(".asset-picker-panel").addEventListener(eventName, (event) => event.stopPropagation());
+  });
+  ["click", "pointerdown", "dblclick"].forEach((eventName) => {
+    els.batchReviewModal.querySelector(".batch-review-panel").addEventListener(eventName, (event) => event.stopPropagation());
   });
   els.compareLeftSelect.addEventListener("change", () => {
     state.compare.leftIndex = Number(els.compareLeftSelect.value);
@@ -7096,6 +8249,10 @@ function setupEvents() {
       target instanceof HTMLSelectElement ||
       target?.isContentEditable;
     if (event.key === "Escape") {
+      if (state.batchReview.open) {
+        closeBatchReview();
+        return;
+      }
       closeAssetPicker();
       return;
     }
@@ -7107,6 +8264,14 @@ function setupEvents() {
   document.addEventListener("pointerup", clearTempConnection);
   document.addEventListener("pointercancel", clearTempConnection);
   window.addEventListener("blur", clearTempConnection);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden" && projectPersistenceReady) {
+      void saveState({ immediate: true });
+    }
+  });
+  window.addEventListener("pagehide", () => {
+    if (projectPersistenceReady) void saveState({ immediate: true });
+  });
   setupTaskImageDrop();
   setupPan();
 }
@@ -7114,13 +8279,56 @@ function setupEvents() {
 renderTaskButtons();
 renderNodeButtons();
 setupEvents();
-const restoredState = loadSavedState();
-renderCustomSkuInputs();
-if (restoredState) {
-  render();
-  restoreVideoPolling();
-  recoverMissingLocalCandidateImages();
-} else {
-  createDefaultPlan();
-  requestAnimationFrame(fitBoard);
+void initializeWorkbench();
+
+async function initializeWorkbench() {
+  setProjectSaveStatus("saving", "正在恢复");
+  let restoredState = false;
+  let createdDefault = false;
+  try {
+    sessionStorage.removeItem(NEW_PROJECT_SESSION_KEY);
+    renderCustomSkuInputs();
+    await backupBrowserPersistenceToServer();
+    await migrateLegacyProjectArchivesToServer();
+    const serverProject = await readCurrentProjectFromServer();
+    if (serverProject) {
+      restoredState = applySavedState(serverProject);
+    }
+    if (!restoredState) {
+      const localProject = readLocalStorageProject();
+      if (localProject) {
+        restoredState = applySavedState(localProject);
+      }
+    }
+    projectPersistenceReady = true;
+    if (!restoredState) {
+      createDefaultPlan();
+      createdDefault = true;
+    }
+    renderCustomSkuInputs();
+    render();
+    restoreVideoPolling();
+    await saveState({ immediate: true });
+    if (restoredState) {
+      void recoverMissingLocalCandidateImages();
+    }
+    if (createdDefault) requestAnimationFrame(fitBoard);
+    setProjectSaveStatus("saved");
+  } catch (error) {
+    console.warn("初始化项目状态失败", error);
+    const localProject = readLocalStorageProject();
+    if (localProject) {
+      restoredState = applySavedState(localProject);
+    }
+    projectPersistenceReady = true;
+    if (!restoredState) {
+      createDefaultPlan();
+      createdDefault = true;
+    }
+    renderCustomSkuInputs();
+    render();
+    restoreVideoPolling();
+    await saveState({ immediate: true });
+    if (createdDefault) requestAnimationFrame(fitBoard);
+  }
 }

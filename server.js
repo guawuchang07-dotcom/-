@@ -9,6 +9,11 @@ const crypto = require("node:crypto");
 const rootDir = __dirname;
 const outputDir = path.join(rootDir, "outputs");
 const assetLibraryDir = path.join(rootDir, "asset-library");
+const projectDataDir = path.join(rootDir, "project-data");
+const projectHistoryDir = path.join(projectDataDir, "history");
+const projectBackupDir = path.join(projectDataDir, "backups");
+const currentProjectPath = path.join(projectDataDir, "current.json");
+const PROJECT_BODY_LIMIT = 55 * 1024 * 1024;
 loadDotEnv(path.join(rootDir, ".env"));
 
 const PORT = Number(process.env.PORT || 5178);
@@ -53,6 +58,30 @@ const server = http.createServer(async (req, res) => {
     }
     if (url.pathname === "/api/generated-image") {
       await handleGeneratedImageLookup(req, res, url);
+      return;
+    }
+    if (url.pathname === "/api/generated-images") {
+      await handleGeneratedImagesList(req, res, url);
+      return;
+    }
+    if (url.pathname === "/api/projects/current") {
+      await handleCurrentProject(req, res);
+      return;
+    }
+    if (url.pathname === "/api/projects") {
+      await handleProjectList(req, res);
+      return;
+    }
+    if (url.pathname === "/api/projects/archive") {
+      await handleProjectArchive(req, res);
+      return;
+    }
+    if (url.pathname === "/api/projects/browser-backup") {
+      await handleBrowserPersistenceBackup(req, res);
+      return;
+    }
+    if (url.pathname.startsWith("/api/projects/")) {
+      await handleProjectById(req, res, url);
       return;
     }
     if (url.pathname === "/api/generate-video") {
@@ -109,6 +138,7 @@ async function handleGenerateImage(req, res) {
   const aspectRatio = String(task.aspectRatio || body.aspectRatio || "1:1");
   const result = await generateImage(prompt, referenceImages, aspectRatio);
   const saved = await persistGeneratedImage(result.url, {
+    projectId: body.projectId || task.projectId || "",
     task,
     sku,
     source: result.source,
@@ -451,6 +481,384 @@ async function handleGeneratedImageLookup(req, res, url) {
     sku: metadata.sku || {},
     savedAt: metadata.savedAt || "",
   });
+}
+
+async function handleGeneratedImagesList(req, res, url) {
+  if (req.method !== "GET") {
+    sendJson(res, 405, { error: "Only GET is supported" });
+    return;
+  }
+
+  const currentRoot = path.join(outputDir, "current");
+  if (!fs.existsSync(currentRoot)) {
+    sendJson(res, 200, { items: [] });
+    return;
+  }
+
+  const latestOnly = url.searchParams.get("latestOnly") === "1";
+  const limit = Math.max(1, Math.min(Number(url.searchParams.get("limit") || 80), 300));
+  const entries = [];
+  await collectCurrentImageEntries(currentRoot, entries);
+
+  entries.sort((a, b) => new Date(b.savedAt).getTime() - new Date(a.savedAt).getTime());
+  const latestDate = entries[0]?.savedAt ? entries[0].savedAt.slice(0, 10) : "";
+  const filtered = latestOnly && latestDate
+    ? entries.filter((entry) => String(entry.savedAt || "").startsWith(latestDate))
+    : entries;
+
+  sendJson(res, 200, {
+    latestDate,
+    count: filtered.length,
+    items: filtered.slice(0, limit),
+  });
+}
+
+async function handleCurrentProject(req, res) {
+  if (req.method === "GET") {
+    const project = await readJsonFileSafe(currentProjectPath);
+    if (!project) {
+      sendJson(res, 200, { exists: false, project: null });
+      return;
+    }
+    sendJson(res, 200, { exists: true, project });
+    return;
+  }
+
+  if (req.method === "PUT") {
+    try {
+      const body = await readJson(req, PROJECT_BODY_LIMIT);
+      const project = normalizeProjectPayload(body);
+      await ensureProjectDataDirs();
+      await writeJsonAtomic(currentProjectPath, project);
+      sendJson(res, 200, {
+        ok: true,
+        savedAt: new Date().toISOString(),
+        projectId: project.projectId || "",
+      });
+    } catch (error) {
+      sendJson(res, 500, { error: `当前项目保存失败：${error.message || "无法写入项目文件"}` });
+    }
+    return;
+  }
+
+  sendJson(res, 405, { error: "只支持 GET 或 PUT" });
+}
+
+async function handleProjectList(req, res) {
+  if (req.method !== "GET") {
+    sendJson(res, 405, { error: "只支持 GET" });
+    return;
+  }
+  try {
+    await ensureProjectDataDirs();
+    const records = await readProjectHistoryRecords();
+    sendJson(res, 200, { projects: records });
+  } catch (error) {
+    sendJson(res, 500, { error: `读取历史项目失败：${error.message || "无法读取项目目录"}` });
+  }
+}
+
+async function handleProjectArchive(req, res) {
+  if (req.method !== "POST") {
+    sendJson(res, 405, { error: "只支持 POST" });
+    return;
+  }
+  try {
+    const body = await readJson(req, PROJECT_BODY_LIMIT);
+    const record = normalizeProjectRecordPayload(body);
+    await ensureProjectDataDirs();
+    await writeJsonAtomic(projectHistoryPath(record.id), record);
+    if (body?.makeCurrent !== false) {
+      await writeJsonAtomic(currentProjectPath, record.project);
+    }
+    sendJson(res, 200, { ok: true, project: summarizeProjectRecord(record) });
+  } catch (error) {
+    sendJson(res, 500, { error: `归档项目失败：${error.message || "无法写入历史项目"}` });
+  }
+}
+
+async function handleBrowserPersistenceBackup(req, res) {
+  if (req.method !== "POST") {
+    sendJson(res, 405, { error: "只支持 POST" });
+    return;
+  }
+  try {
+    const body = await readJson(req, PROJECT_BODY_LIMIT);
+    await ensureProjectDataDirs();
+    const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "").replace("T", "-");
+    const backupPath = path.join(projectBackupDir, `persistence-backup-${stamp}.json`);
+    await writeJsonAtomic(backupPath, stripSensitiveProjectFields({
+      backedUpAt: new Date().toISOString(),
+      origin: body?.origin || "",
+      localStorage: body?.localStorage || {},
+      indexedDB: body?.indexedDB || {},
+    }));
+    sendJson(res, 200, { ok: true, file: toRelativePath(backupPath).replaceAll("\\", "/") });
+  } catch (error) {
+    sendJson(res, 500, { error: `浏览器存储备份失败：${error.message || "无法写入备份文件"}` });
+  }
+}
+
+async function handleProjectById(req, res, url) {
+  const encodedId = url.pathname.slice("/api/projects/".length);
+  let projectId = "";
+  try {
+    projectId = decodeURIComponent(encodedId);
+  } catch {
+    sendJson(res, 400, { error: "项目 ID 无效" });
+    return;
+  }
+  if (!isSafeProjectId(projectId)) {
+    sendJson(res, 400, { error: "项目 ID 无效" });
+    return;
+  }
+  const filePath = projectHistoryPath(projectId);
+
+  if (req.method === "GET") {
+    const record = await readJsonFileSafe(filePath);
+    if (!record) {
+      sendJson(res, 404, { error: "没有找到该历史项目" });
+      return;
+    }
+    sendJson(res, 200, { project: record });
+    return;
+  }
+
+  if (req.method === "DELETE") {
+    try {
+      if (fs.existsSync(filePath)) await fs.promises.unlink(filePath);
+      sendJson(res, 200, { ok: true });
+    } catch (error) {
+      sendJson(res, 500, { error: `删除历史项目失败：${error.message || "无法删除项目文件"}` });
+    }
+    return;
+  }
+
+  sendJson(res, 405, { error: "只支持 GET 或 DELETE" });
+}
+
+function normalizeProjectPayload(body) {
+  const project = body?.project && typeof body.project === "object" ? body.project : body;
+  if (!project || typeof project !== "object" || Array.isArray(project)) {
+    throw new Error("项目 JSON 格式不正确");
+  }
+  return stripSensitiveProjectFields(project);
+}
+
+function normalizeProjectRecordPayload(body) {
+  const project = normalizeProjectPayload(body?.project || body);
+  const id = safeSegment(body?.id || project.projectId || crypto.randomUUID());
+  if (!isSafeProjectId(id)) throw new Error("项目 ID 无效");
+  const now = new Date().toISOString();
+  return stripSensitiveProjectFields({
+    id,
+    name: String(body?.name || project.canvasTitle || "未命名项目").slice(0, 160),
+    createdAt: body?.createdAt || project.projectCreatedAt || now,
+    updatedAt: body?.updatedAt || now,
+    platform: String(body?.platform || ""),
+    category: String(body?.category || ""),
+    style: String(body?.style || ""),
+    taskCount: Number(body?.taskCount) || (Array.isArray(project.items) ? project.items.length : 0),
+    generatedCount: Number(body?.generatedCount) || 0,
+    approvedCount: Number(body?.approvedCount) || 0,
+    previewUrl: String(body?.previewUrl || ""),
+    project,
+  });
+}
+
+function stripSensitiveProjectFields(value) {
+  if (Array.isArray(value)) return value.map(stripSensitiveProjectFields);
+  if (!value || typeof value !== "object") return value;
+  const output = {};
+  const secretPattern = /(api[_-]?key|secret[_-]?key|access[_-]?key|token|authorization|password|LCONAI|KLING|DREAMINA)/i;
+  for (const [key, entry] of Object.entries(value)) {
+    if (secretPattern.test(key)) continue;
+    output[key] = stripSensitiveProjectFields(entry);
+  }
+  return output;
+}
+
+async function ensureProjectDataDirs() {
+  await fs.promises.mkdir(projectHistoryDir, { recursive: true });
+  await fs.promises.mkdir(projectBackupDir, { recursive: true });
+}
+
+async function readProjectHistoryRecords() {
+  const entries = await fs.promises.readdir(projectHistoryDir, { withFileTypes: true }).catch(() => []);
+  const records = [];
+  for (const entry of entries) {
+    if (!entry.isFile() || !entry.name.endsWith(".json")) continue;
+    const filePath = path.join(projectHistoryDir, entry.name);
+    if (!isPathInside(projectHistoryDir, filePath)) continue;
+    const record = await readJsonFileSafe(filePath);
+    if (!record || typeof record !== "object") continue;
+    records.push(summarizeProjectRecord(record));
+  }
+  return records.sort((a, b) => String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")));
+}
+
+function summarizeProjectRecord(record) {
+  return {
+    id: record.id,
+    name: record.name || record.project?.canvasTitle || "未命名项目",
+    createdAt: record.createdAt || record.project?.projectCreatedAt || "",
+    updatedAt: record.updatedAt || "",
+    platform: record.platform || "",
+    category: record.category || "",
+    style: record.style || "",
+    taskCount: Number(record.taskCount) || 0,
+    generatedCount: Number(record.generatedCount) || 0,
+    approvedCount: Number(record.approvedCount) || 0,
+    previewUrl: record.previewUrl || "",
+  };
+}
+
+async function readJsonFileSafe(filePath) {
+  if (!isPathInside(projectDataDir, filePath) || !fs.existsSync(filePath)) return null;
+  try {
+    return JSON.parse(await fs.promises.readFile(filePath, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+async function writeJsonAtomic(filePath, payload) {
+  if (!isPathInside(projectDataDir, filePath)) {
+    throw new Error("项目文件路径不安全");
+  }
+  await ensureProjectDataDirs();
+  const tempPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+  const json = `${JSON.stringify(payload, null, 2)}\n`;
+  await fs.promises.writeFile(tempPath, json, "utf8");
+  await fs.promises.rename(tempPath, filePath);
+}
+
+function projectHistoryPath(projectId) {
+  return path.join(projectHistoryDir, `${safeSegment(projectId)}.json`);
+}
+
+function isSafeProjectId(projectId) {
+  return typeof projectId === "string" && /^[a-z0-9\u4e00-\u9fa5_.-]{1,120}$/i.test(projectId);
+}
+
+async function collectCurrentImageEntries(dir, entries) {
+  const children = await fs.promises.readdir(dir, { withFileTypes: true }).catch(() => []);
+  for (const child of children) {
+    const childPath = path.join(dir, child.name);
+    if (!isPathInside(outputDir, childPath)) continue;
+    if (child.isDirectory()) {
+      await collectCurrentImageEntries(childPath, entries);
+      continue;
+    }
+    if (!child.isFile()) continue;
+    if (!/^current\.(png|jpg|jpeg|webp)$/i.test(child.name)) continue;
+
+    const stat = await fs.promises.stat(childPath).catch(() => null);
+    if (!stat) continue;
+    const taskDir = path.dirname(childPath);
+    const taskUid = path.basename(taskDir);
+    const platformCategory = path.basename(path.dirname(taskDir));
+    const metadata = await readOutputMetadata(path.join(taskDir, "current.json"));
+    const imageRel = toRelativePath(childPath).replaceAll("\\", "/");
+    const currentFile = String(metadata?.currentFile || imageRel).replaceAll("\\", "/");
+    const historyFile = String(metadata?.historyFile || "").replaceAll("\\", "/");
+    const inferred = inferGeneratedTask(taskUid, platformCategory, metadata);
+
+    entries.push({
+      url: historyFile ? `/${historyFile}` : `/${imageRel}`,
+      currentUrl: `/${currentFile || imageRel}`,
+      filePath: historyFile,
+      currentFilePath: currentFile || imageRel,
+      source: metadata ? "recovered" : "recovered-fallback",
+      model: metadata?.model || "",
+      rawEndpoint: metadata?.endpoint || "",
+      width: metadata?.width || null,
+      height: metadata?.height || null,
+      requestedAspectRatio: metadata?.requestedAspectRatio || metadata?.task?.aspectRatio || inferred.aspectRatio,
+      requestedSize: metadata?.requestedSize || "",
+      task: {
+        ...inferred.task,
+        ...(metadata?.task && typeof metadata.task === "object" ? metadata.task : {}),
+        uid: metadata?.task?.uid || taskUid,
+      },
+      sku: {
+        ...inferred.sku,
+        ...(metadata?.sku && typeof metadata.sku === "object" ? metadata.sku : {}),
+      },
+      savedAt: metadata?.savedAt || stat.mtime.toISOString(),
+    });
+  }
+}
+
+async function readOutputMetadata(metadataPath) {
+  if (!isPathInside(outputDir, metadataPath) || !fs.existsSync(metadataPath)) return null;
+  try {
+    return JSON.parse(await fs.promises.readFile(metadataPath, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+function inferGeneratedTask(taskUid, platformCategory, metadata) {
+  const [platformKey = "platform", categoryKey = "category"] = String(platformCategory || "").split("_");
+  const aspectMatch = String(taskUid || "").match(/_(\d+)_(\d+)(?:_|$)/);
+  const aspectRatio = aspectMatch ? `${aspectMatch[1]}:${aspectMatch[2]}` : metadata?.requestedAspectRatio || "1:1";
+  const taskId = inferTaskIdFromUid(taskUid);
+  return {
+    sku: {
+      platformKey,
+      categoryKey,
+    },
+    task: {
+      uid: taskUid,
+      label: inferTaskLabel(taskUid, taskId),
+      taskId,
+      baseTaskId: taskId,
+      type: taskId === "supplement" ? "supplemental_image" : `${taskId}_image`,
+      aspectRatio,
+      version: 1,
+      role: String(taskUid || "").includes("_supplement_") ? "supplemental" : "",
+    },
+    aspectRatio,
+  };
+}
+
+function inferTaskIdFromUid(taskUid) {
+  const uid = String(taskUid || "");
+  const known = [
+    "detail_long",
+    "xhs_note",
+    "supplement_size_fit",
+    "supplement_fabric_detail",
+    "supplement_side_back_fit",
+    "main",
+    "cover",
+    "clean",
+    "model",
+    "scene",
+    "detail",
+    "module",
+  ];
+  return known.find((id) => uid.includes(`_${id}_`) || uid.endsWith(`_${id}`)) || (uid.includes("_supplement_") ? "supplement" : "main");
+}
+
+function inferTaskLabel(taskUid, taskId) {
+  const labels = {
+    main: "主图",
+    cover: "封面图",
+    clean: "干净商品图",
+    model: "模特图",
+    scene: "场景图",
+    xhs_note: "种草图",
+    detail: "细节图",
+    module: "卖点模块",
+    detail_long: "详情模块",
+    supplement_size_fit: "尺码/上身补图",
+    supplement_fabric_detail: "面料/细节补图",
+    supplement_side_back_fit: "侧背面/版型补图",
+    supplement: "补充图",
+  };
+  return labels[taskId] || String(taskUid || "恢复图片");
 }
 
 async function handleGenerateVideo(req, res) {
@@ -1594,12 +2002,12 @@ function serveStatic(pathname, res) {
   });
 }
 
-function readJson(req) {
+function readJson(req, limit = 15_000_000) {
   return new Promise((resolve, reject) => {
     let body = "";
     req.on("data", (chunk) => {
       body += chunk;
-      if (body.length > 15_000_000) {
+      if (body.length > limit) {
         req.destroy();
         reject(new Error("请求体太大"));
       }

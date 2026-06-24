@@ -4,7 +4,8 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>服装电商视觉上架 Demo</title>
-    <link rel="stylesheet" href="styles.css?v=20260606-default-chain-1" />
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="styles.css?v=20260618-project-review-1" />
   </head>
   <body>
     <div class="app-shell">
@@ -82,6 +83,7 @@
               </section>
             </div>
           </div>
+          <button class="rail-button" id="railProjectsButton" title="项目" aria-label="当前项目和历史项目">▣</button>
           <button class="rail-button" id="railAssetsButton" title="素材库" aria-label="素材库">□</button>
           <button class="rail-button" id="railHistoryButton" title="生成历史" aria-label="生成历史">↺</button>
           <button class="rail-button" title="帮助">?</button>
@@ -98,9 +100,11 @@
             <span id="zoomValue">100%</span>
             <span id="selectionValue">未选中元素</span>
             <span id="batchRunStatus" class="run-status">缺服装图 · 0 任务 · 0/0 已生成</span>
+            <span id="projectSaveStatus" class="project-save-status saved">已保存</span>
             <button class="top-action subtle" id="queueToggleButton">队列</button>
             <button class="top-action subtle" id="panelToggleButton">收起详情</button>
             <button class="top-action subtle" id="retryFailedButton">重试失败</button>
+            <button class="top-action review-action" id="batchReviewButton">一键审片</button>
             <button class="top-action primary" id="batchGenerateButton">一键生成</button>
             <button class="top-action" id="exportZipButton">导出ZIP</button>
             <button class="top-action subtle" id="saveProjectButton">保存项目</button>
@@ -261,6 +265,33 @@
     </div>
 
     <div id="runToast" class="run-toast hidden"></div>
+    <div id="batchReviewModal" class="batch-review-modal hidden" role="dialog" aria-modal="true" aria-label="一键审片">
+      <div class="batch-review-panel">
+        <header class="batch-review-header">
+          <div>
+            <span>Batch Review</span>
+            <strong>一键审片</strong>
+          </div>
+          <button id="closeBatchReview" type="button" aria-label="关闭一键审片">×</button>
+        </header>
+        <div class="batch-review-toolbar">
+          <div>
+            <strong id="batchReviewSummary">0 张待审</strong>
+            <span>每个任务展示最新候选图</span>
+          </div>
+          <div class="batch-review-select-actions">
+            <button id="selectPendingReview" type="button">选择待审</button>
+            <button id="selectAllReview" type="button">全选</button>
+            <button id="clearBatchReview" type="button">取消全选</button>
+          </div>
+        </div>
+        <div id="batchReviewGrid" class="batch-review-grid"></div>
+        <footer class="batch-review-footer">
+          <span id="batchReviewSelection">已选择 0 张</span>
+          <button id="batchApproveButton" class="batch-approve-button" type="button">批量通过</button>
+        </footer>
+      </div>
+    </div>
     <div id="versionCompareModal" class="version-compare hidden" role="dialog" aria-modal="true" aria-label="版本对比">
       <div class="compare-panel">
         <header class="compare-header">
@@ -307,6 +338,6 @@
       </div>
     </div>
 
-    <script src="app.js?v=20260606-default-chain-1"></script>
+    <script src="app.js?v=20260618-project-review-1"></script>
   </body>
 </html>
